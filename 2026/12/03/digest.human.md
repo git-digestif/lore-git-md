@@ -1,44 +1,32 @@
 # Git mailing list daily digest for 2026/12/03
 
-## Long threads
-
-### test-lib: serialize EXPENSIVE tests to avoid CI OOM
-
-*Long thread: 25 replies so far from 5 participants over 15 days; 2 messages that day.*
-
-The test suite has accumulated memory-hungry EXPENSIVE tests in `t1600`, `t4300`, `t4141` and the 5GB hash-object test in `t1007`; when `GIT_TEST_LONG` is set, `prove --jobs` runs several at once and the 16GB CI runners exhaust memory, with sanitizer jobs hanging in `t1007` until timeout. Kaartic Sivaraam's series makes `test-lib` run EXPENSIVE tests one at a time via a PID-holding hard-link lock in `TEST_RESULTS_DIR`. Earlier revisions added a `remove_expensive_lock_owned_by_` helper, moved lock messages to stderr, and added `t0000` subtests. Today Patrick Steinhardt reviewed v5, said he was happy with it, and offered only nits he said could be ignored; Kaartic Sivaraam replied agreeing to drop the verbose owner-check comment, replace "Rarely" with "In some scenarios", and change "removing" to "removed" in the stale-lock message.
-
-### bundle-uri: do not die on unresolvable relative URIs
-
-*Long thread: 21 replies so far from 4 participants over 29 days; 1 message that day.*
-
-A bundle list can contain a relative URI that cannot be resolved, and one such entry used to make the entire clone die. Aniket Gupta's series makes the bundle code report the failure and let the clone carry on, resolving URIs with a new `relative_url_gently()` and dropping the offending bundle through a `drop_bundle()` helper; v6 also drops a bundle whose `uri` key has no value. Today Patrick Steinhardt suggested dropping the comment above the `drop_bundle()` helper in v6 3/3, arguing it documents the callsite rather than the code and would go stale if new callsites appear.
-
-### Pluggable commit graphs, part 1
-
-*Long thread: 20 replies so far from 4 participants over 18 days; 15 messages that day.*
-
-Patrick Steinhardt's seven-patch series refactors commit-graph writing so object database backends control where commit graphs are read and written, moving storage path derivation into the "files" backend. Today he answered Justin Tobler's review questions: a local non-split commit graph can serve as a chain base only because it must be renamed into `objects/info/commit-graphs/`, which is refused for alternates; the geometric progression check stays in generic logic so `--size-multiple=` behaves the same across backends; and the commit-graph-chain format becomes pluggable while the on-disk layer format stays fixed. He also extended `test-tool read-graph` to report loaded layers, deduplicating test logic across six files. Kaartic Sivaraam approved the early patches with wording suggestions, and Patrick agreed to rephrase commit messages, rename the chain-validation function to "finalize", and mention the prompt lockfile rollback in patch 6/7.
-
 ## The day in brief
-Patrick Steinhardt signed off on Kaartic Sivaraam's v5 EXPENSIVE-test serialization with only minor nits, while Attilio Alessio asked that his pack-objects series be dropped after an LLM reproduced Patrick Steinhardt's patch verbatim. Elvis Pranskevichus also sent a patch making `git diff` honor `--no-optional-locks` when refreshing the index.
+
+Patrick Steinhardt's pluggable commit-graph series drew review from Kaartic Sivaraam, while Steinhardt answered Justin Tobler's earlier design questions and accepted wording fixes. Elvis Pranskevichus sent a patch making `git diff` honor `--no-optional-locks` when refreshing the index. An attribution dispute arose over a pack-objects series that reproduced Steinhardt's existing patches verbatim.
 
 ## Notable threads
 
 ### pack-objects: handle missing objects when excluding promisor objects
-In a partial clone, `git pack-objects --exclude-promisor-objects-best-effort` repacks local objects that become reachable from promisor objects, and the revision walk must not die on the missing trees of promisor commits. Today Patrick Steinhardt objected that Attilio Alessio's submitted patches and tests were identical 1:1 to his own, saying that resubmitting another contributor's work without attribution or a link back is not okay, and asked whether he could take the patch with a Co-authored-by. Attilio Alessio apologized, explained that an LLM had reproduced Patrick's patch verbatim without his realizing it, and asked that his series be dropped completely.
+
+This work concerns partial clones, where Git maintains promisor objects (received from a promisor remote, possibly not fully connected) and non-promisor objects, and `git pack-objects --exclude-promisor-objects-best-effort` repacks local objects that become reachable from promisor objects so the promisor property stays contagious. Today, Patrick Steinhardt, noticing Junio C Hamano's earlier message about possibly duplicated efforts, proposed taking Attilio Alessio's comment himself, adding Alessio as Co-authored-by, and taking his own patch in favor of Alessio's series. Steinhardt then objected that Alessio's patches and tests matched his own 1:1 down to the comments, saying that while he does not mind handing patches to someone else, submitting another contributor's work without attribution or a link back is not okay. Alessio apologized, explaining that he had used an LLM which reproduced Steinhardt's existing patch and tests verbatim without his realizing it, and asked that his own patch series be dropped completely.
+
+### Pluggable commit graphs (pt. 1)
+
+*Long thread: 20 replies so far from 4 participants over 18 days; 15 messages that day.*
+
+This seven-patch v2 series refactors commit-graph writing interfaces so object database backends gain control over where commit graphs are read from and written to, moving storage path derivation into the "files" backend. Earlier, Justin Tobler had reviewed patches 1, 2, and 5, finding them good but questioning the wording of patch 5/7. Today, Steinhardt answered Tobler's questions: a local non-split commit graph can serve as a chain base only because it must be renamed from `objects/info/commit-graph` to `objects/info/commit-graphs/*`, which he refuses to do in alternates; the geometric progression check stays in generic logic so `--size-multiple=` behaves the same across backends; and the intent is to make the commit-graph-chain format pluggable (the layer on-disk format stays fixed), motivated by GitLab's MVCC backend whose "manifest" would replace the chain format. Steinhardt also extended `test-tool read-graph` to expose which layers were loaded, deduplicating test logic across six files. Kaartic Sivaraam reviewed patches 1 through 6 with rewording and renaming suggestions; Steinhardt accepted the patch 1/7 commit-message rewording and test rename, agreed patch 2/7's comment was stale, declined to document canonicalization semantics in patch 3/7, proposed "finalize" naming for patch 4/7, accepted patch 6/7's commit-message suggestion, and agreed to patch 5/7's rephrased merge/chain rules.
 
 ### diff: honor --no-optional-locks when refreshing the index
-When `git diff` finds work-tree paths whose stat information changed but whose contents did not, it takes the index lock to write refreshed stat info, ignoring `--no-optional-locks` even though `git status` already honors it. Elvis Pranskevichus submitted a patch adding a `use_optional_locks()` guard in `refresh_index_quietly()` in `builtin/diff.c`, updating `Documentation/config/diff.adoc` and `Documentation/git.adoc`, and adding `t/t4075-diff-optional-locks.sh` covering both `--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0`.
 
-### git-history-squash feedback
-D. Ben Knoble reported that `git history squash origin..HEAD` can wrongly error "the revision range is empty" even when `git rev-list origin..HEAD` lists commits, suspecting `resolve_squash_range()` miscounts; using the merge-base as the base works. He also suggested the squash message editor show actual commit IDs instead of "commit message number <N>" from `add_squash_message_header()` so users can inspect the exact commit.
+When `git diff` compares the work tree with the index and finds paths whose stat information changed but whose contents did not, it takes the index lock to write refreshed stat information back, ignoring `--no-optional-locks` even though `git status` skips this opportunistic write. Today, Elvis Pranskevichus submitted a patch fixing this by adding a `use_optional_locks()` guard in `refresh_index_quietly()` in `builtin/diff.c`, plus a new test `t/t4075-diff-optional-locks.sh` verifying that both `--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0` prevent the index refresh.
 
 ## In brief
-- Phillip Wood confirmed Harald Nordgren's ccache `pch_defines,time_macros` patch also hits the cache across branch switches with gcc, and suggested `-fno-pch-timestamp` for Clang, which records header mtimes in the precompiled header; Harald Nordgren will look into it.
-- Toon Claes posted v2 teaching `feature.experimental` to default new repositories to SHA-256, with tests that re-initializing or cloning a SHA-1 repository keeps SHA-1.
-- zibuyu's patch makes `unpack-trees` reject missing submodules early before unpacking files; Ben Knoble called the idea and tests solid and suggested expanding the log message's opening sentence.
-- Patrick Steinhardt said the clone/fetch patches rejecting a negative `--jobs` look good, suggesting `OPT_UNSIGNED()` with a `UINT_MAX` sentinel as an alternative to `OPT_CALLBACK()`.
-- Patrick Steinhardt reviewed Aniket Gupta's v4 fsck patch reporting the real parsed-object count in the connectivity message and called it "close enough by now".
-- Toon Claes is happy to accept Patrick Steinhardt's reflog-expiration performance series as-is, suggesting only a typo fix in one commit message, which Patrick fixed locally.
-- Johannes Schindelin announced Git for Windows 2.98.0-rc0, with faster-starting launchers, AppContainer sandbox support, and a fix for loose objects wrongly marked writable.
+
+- Harald Nordgren's Makefile patch enables ccache `pch_defines,time_macros` sloppiness for precompiled-header builds; Phillip Wood confirmed the cache is now reused across branch switches with gcc and asked whether `-fno-pch-timestamp` should also be added for Clang, which Nordgren said he would look into.
+- Kaartic Sivaraam's v5 of serializing EXPENSIVE tests via a lock file drew Patrick Steinhardt's review that he is happy with the version; Sivaraam agreed to drop a verbose comment, reword "Rarely" to "In some scenarios", and change "removing" to "removed". *Long thread: 25 replies so far from 5 participants over 15 days; 2 messages that day.*
+- D. Ben Knoble reported that `git history squash origin..HEAD` wrongly errors "the revision range is empty" even though `git rev-list` lists commits, suspecting `resolve_squash_range()`, and suggested the editor show actual commit IDs instead of "commit message number <N>".
+- Tanga Joris discussed user-initiated recovery for a stale `index.lock`, noting that processes which take the lock after a manual removal run without writing a PID file; he proposed checking whether the PID file is older than `index.lock` and noted `gc.pid` already stores the hostname.
+- Toon Claes submitted v2 teaching `feature.experimental` to default new repositories to SHA-256, rebased so re-initializing or cloning an existing SHA-1 repository keeps SHA-1.
+- zibuyu submitted a patch making `unpack-trees` reject missing submodules early via `verify_submodules_available()`; Ben Knoble called the idea and tests solid and suggested expanding the commit message's opening sentence.
+- Patrick Steinhardt reviewed Abhishek Agarwal's patches rejecting a negative `--jobs` in clone and fetch, saying the changes looked good and suggesting `OPT_UNSIGNED()` with `UINT_MAX` as an alternative "not given" sentinel.
+- Patrick Steinhardt called Aniket Gupta's v4 fsck patch reporting the parsed object count in the connectivity message "close enough by now".
