@@ -1,68 +1,37 @@
 # Git mailing list daily digest for 2026/11/19
 
-## Long threads
-
-### fetch: limited branch fetching via `remote.<name>.fetchRefmap`
-
-*Long thread (root 2026/09/19/14-47-26): 85 replies so far from 6 participants over 62 days; 2 messages that day.*
-
-This series lets a remote in a shallow single-branch clone fetch only the branches that local branches track, adding `remote.<name>.fetchRefmap` as a configured default for `--refmap` and a `git remote add --limited-fetch` option. Today Phillip Wood confirmed that `--refmap` overrides the `.fetchRefmap` config, agreed that a refspec with its own destination should ignore the refmap, and proposed a preliminary patch to ignore `--refmap` when the command-line refspec has a destination. Junio C Hamano questioned the examples, noting that `master` as a fetch refspec is shorthand for `master:` and stores nothing, restated the agreement using `+refs/heads/master:refs/heads/main` so the refmap takes precedence, and asked Phillip Wood to confirm his understanding.
-
-### branch: `--delete-integrated` for squash-merged branches
-
-*Long thread (root 2026/09/29/07-30-30): 60 replies so far from 7 participants over 52 days; 1 message that day.*
-
-This series adds `--delete-integrated` to `git branch`, deleting a branch when some upstream commit since the fork point contains all of its changes, as after a GitHub squash or rebase merge, and naming that commit in the output. Today Jasper Mayone confirmed Junio C Hamano's crash report: when upstream has a gitlink and both sides replace it with different regular files, `git branch --delete-integrated origin/main` dies with "fatal: unable to read blob object ...". He fixed it by recording the base mode in `struct branch_change` and requiring `S_ISREG(change->base_mode)` in `change_state_at()`, which keeps the branch and keeps t3200 passing.
-
-### builtin/rerere: convert to subcommands
-
-*Long thread (root 2026/10/27/10-46-43): 42 replies so far from 6 participants over 24 days; 2 messages that day.*
-
-This 13-patch series modernizes `git-rerere(1)` to use `OPT_SUBCOMMAND()` parsing like other Git commands with subcommands. Today Patrick Steinhardt posted v5, which explicitly documents the `--skip-lock` behavior change, fixes the stale `git rerere diff` documentation, fixes the regression where the synopsis was not printed for unknown subcommands, and NULL-terminates argv. Junio C Hamano reviewed patch 11/13, confirming that rejecting `--[no-]rerere-autoupdate` for subcommands fixes a bug, and noted that the help text for the default "perform" action is now hard to discover but acceptable to leave as-is.
-
-### worktree: treat a branch being rebased or bisected as checked out
-
-*Long thread (root 2026/10/21/17-33-36): 42 replies so far from 8 participants over 30 days; 1 message that day.*
-
-This series makes `git worktree remove` refuse a busy worktree, documents reading `%(worktreepath)` safely, and makes `%(worktreepath)` name the worktree rebasing or bisecting branch. Jasper Mayone had already agreed on November 16 to drop 4/5 and 5/5 and stop at 3/5 after Junio C Hamano preferred keeping "+" next to branch his worktree is bisecting. Today he confirmed to Phillip Wood that 4/5 (`%(currentworktree)`) is dropped and will keep `%(HEAD)` extension in mind.
-
-### http: exponential backoff, configurable status codes, and `post_rpc()` retries
-
-*Long thread (root 2026/10/31/15-57-00): 27 replies so far from 4 participants over 20 days; 3 messages that day.*
-
-This series builds on the HTTP 429 retry support: it fixes an off-by-one retry count and Retry-After Trace2 timing, adds exponential backoff when no Retry-After header is present, adds `http.retryStatusCodes`, retries transient errors in `post_rpc()`, and defaults `http.retryAfter` to 10 seconds. Today Patrick Steinhardt proposed documenting that providers are expected to return 429 when overloaded and that configuring other codes is only a workaround for buggy providers; Ravi Mistry agreed and posted v4, which restricts `post_rpc()` retries to read-only services ("git-upload-pack" and "git-upload-archive"), switches the attempt counter to `size_t`, and honors an explicit "Retry-After: 0" or past HTTP-date.
-
 ## The day in brief
 
-Patrick Steinhardt posted v5 of the rerere subcommand conversion and Ravi Mistry posted v4 of the HTTP retry series, both incorporating review feedback. Jasper Mayone confirmed and fixed a crash in `--delete-integrated` and confirmed dropping 4/5 from the worktree series. Dominik Maier sent a batch of hardening patches covering filter-branch, cvsexportcommit, `mv`, ewah bitmaps, and packfile delta headers.
+Dominik Maier posted hardening patches for `git-filter-branch` state-branch loading, `git-cvsexportcommit -W`, `git mv -f`, EWAH bitmap reading, and packfile delta headers, closing paths where untrusted input could write outside the temp directory, invoke a shell, bypass a symlink check on forced overwrite, or read out of bounds. Discussion also continued on the fetch refmap series, a proposal to move commit-graph generation into `odb_optimize()`, and worktree items covering the dropped `%(currentworktree)` format plus the linked-worktree submodule absorb path breakage.
 
 ## Notable threads
 
-### filter-branch: validate state-branch map entries
-Dominik Maier submitted a patch to `git-filter-branch` that validates each "from:to" line loaded from a `--state-branch` `filter.map`, requiring a non-empty lowercase-hex key and a value of only lowercase hex digits and spaces, so malformed entries with empty keys, slashes, backslashes, or ".." segments die with "Unable to load state from ...:filter.map" instead of writing outside `$tempdir/map`.
+### filter-branch: validate hex oids in state-branch map
+This is a bugfix to `git-filter-branch.sh`. When `--state-branch` loads an existing `filter.map` blob, the script splits each `from:to` line and writes `../map/$from_commit` without checking that the IDs are valid hexadecimal object names, so a malformed or untrusted state branch containing empty keys, slashes, backslashes, or `..` segments could write outside `$tempdir/map`. Dominik Maier's patch reads lines with `IFS= read -r line`, requires `$from_commit` to be non-empty lowercase hex and `$to_commit` to contain only lowercase hex digits and spaces (allowing empty for pruned commits), and dies with "Unable to load state from $state_branch:filter.map" on invalid entries; tests in `t/t7003-filter-branch.sh` reject path-traversing `../../escaped` and backslash entries.
 
-### cvsexportcommit: avoid shell in `-W` git calls
-Dominik Maier submitted a patch to `git-cvsexportcommit` that chomps `$go_back_to` and converts the `-W` checkout and symbolic-ref calls from single-argument `system()` to list-form `system('git', ...)`, so branch names containing shell metacharacters such as `topic;false` are not interpreted by `/bin/sh`.
+### cvsexportcommit: avoid shell in -W git calls
+This is a bugfix to `git-cvsexportcommit.perl`. With `-W` enabled, the script reads `$go_back_to` from `git symbolic-ref HEAD` and passes it unquoted to single-argument `system("git checkout $go_back_to")` and `system("git symbolic-ref HEAD $go_back_to")`, so a valid branch name containing shell metacharacters such as `;` causes Perl to invoke `/bin/sh -c` and execute unintended tokens. Dominik Maier's patch chomps `$go_back_to` and switches both calls to list-form `system('git', ...)`, with a test in `t/t9200-git-cvsexportcommit.sh` verifying a branch named `topic;false` is restored correctly.
 
 ### mv: check symlink leading path on force overwrite
-Dominik Maier fixed `git mv -f` overwriting an existing target through a symlinked leading path: when the destination beyond the symlink already exists, `lstat` succeeds and `-f` clears `bad`, so the unconditional jump skipped `has_symlink_leading_path()`; the fix jumps only when `bad` is non-NULL, with a regression test in `t/t7001-mv.sh`.
+This is a bugfix to `builtin/mv.c`. A prior commit taught `cmd_mv()` to reject destinations whose leading path contains a symlink, but its `mv -f` test used a dangling symlink, so when the target file beyond the symlinked directory already exists, `lstat` succeeds, `-f` clears `bad`, and the unconditional `goto act_on_entry` skips the symlink and sparse-checkout checks, overwriting through the symlink. Dominik Maier's patch makes the jump conditional on `bad` being non-NULL so forced overwrites still run `has_symlink_leading_path()` and the remaining destination checks, with a test in `t/t7001-mv.sh`.
 
-### ewah: validate rlw bounds in `ewah_read_mmap`
-Dominik Maier posted a patch validating RLW bounds in `ewah_read_mmap()`: it checks that `buffer_size` is non-zero and fits the mmap length, that the serialized rlw offset points to the final RLW header, and that every literal word count fits the buffer, clamping `next_word()` and `rlwit_init()` as defense in depth, with corrupt-bitmap tests in `t/t5310-pack-bitmaps.sh`.
+### ewah: validate rlw bounds in ewah_read_mmap
+This is a hardening bugfix to the EWAH bitmap code in `ewah/ewah_io.c` and `ewah/ewah_rlw.c`. `ewah_read_mmap()` trusts the serialized word count, RLW offset, and per-header literal word counts after reading a bitmap from disk, so a corrupt `.bitmap` file can cause memory leaks, huge pre-check reallocations, or out-of-bounds heap reads in `ewah_each_bit()`, `rlwit_init()`, `next_word()`, and `rlwit_discharge()`. Dominik Maier's patch validates non-zero `buffer_size` and available mmap length before mutating state, verifies each RLW header's literal word count fits within `buffer_size` and that the serialized rlw offset points to the final header, and clamps `next_word()`/`rlwit_init()` as defense in depth, with tests in `t/t5310-pack-bitmaps.sh`.
 
 ### packfile: bound delta header size reads
-Dominik Maier submitted a patch replacing `get_delta_hdr_size()` with `decode_delta_hdr_size()`, which returns -1 on EOF, unterminated varints, or shift overflow, and bounding `get_size_from_delta()`'s header reads by `stream.total_out` to prevent uninitialized stack reads and out-of-bounds access on corrupt packfiles.
+This is a bugfix to packfile delta handling. `get_size_from_delta()` inflates up to 20 bytes into a stack buffer and passes the end pointer to `get_delta_hdr_size()` twice even when the stream ended early, and that helper dereferences before bounds-checking, so a corrupt local packfile can read uninitialized stack bytes or one byte past the buffer. Dominik Maier's patch replaces it with `decode_delta_hdr_size()`, returning -1 on EOF, unterminated varints, or shift overflow, bounds the read top by `stream.total_out`, updates `patch_delta()`, and adds tests in `t/t5300-pack-object.sh`.
 
 ## In brief
-- Patrick Steinhardt proposed moving commit-graph generation into `odb_optimize()` to fix the geometric-maintenance commit-graph bug once his pluggable commit-graph series lands.
-- Dominik Maier clears the file-static `server_capabilities_v2` in `discover_version()` and `process_capabilities_v2()` so v2 capabilities do not bleed across in-process handshakes.
-- Elia Pinto posted v3 of the missing-upstream status message rewording; Junio C Hamano raised an unresolved objection about `push.default=upstream` with a different push remote.
-- brian m. carlson posted v3 of the hash algorithm detection fix, which Patrick Steinhardt is happy with; Junio C Hamano confirmed the command-line versus config clarification.
-- Junio C Hamano objected that the "structure" subcommand name is misleading for the object statistics reported by the experimental `git repo`.
-- Adrian Ratiu confirmed a linked-worktree submodule breakage via the absorb path and agreed to move the `is_worktree` check in v2.
-- Patrick Steinhardt confirmed the reftable dry-run expire writes then unlinks a table, making patch 1/4 a performance-only improvement.
-- Kaartic Sivaraam posted v2 serializing EXPENSIVE tests with a shared lock to stop parallel memory-hungry tests from OOM-killing CI runners.
-- Tanga Joris ran t4300 with `GIT_TEST_LONG=1` on Windows and confirmed both big merge tests pass with the series.
-- Dirk Gouders and Andy Koppe discussed dropping the `display_mode_esc_sequence_len()` wrapper in favor of the `_counted` variant. *Long thread (root 2026/11/16/18-56-59): 18 replies so far from 3 participants over 4 days; 10 messages that day.*
-- Junio C Hamano argued Git should be strict in detecting malformed "diff --git" lines in input rather than silently ignoring them.
-- Adrian Ratiu posted v2 of the compatObjectFormat fixes, rejecting `compatObjectFormat == objectFormat` and copying unknown commit headers unchanged.
+- Dominik Maier posted a patch to `attr.c` checking `has_symlink_leading_path()` before opening `READ_ATTR_NOFOLLOW` files and before stating paths in `builtin_object_mode_attr()`, so explicit paths like `symdir/file` with a leading directory symlink are not traversed by `git check-attr`.
+- Phillip Wood corrected his earlier wording that `--refmap` overrides `.fetchRefmap` (not `.fetch`), agreed a refspec with a destination should ignore the refmap, and proposed a preliminary patch; Junio C Hamano questioned whether that agreement was understood correctly, noting bare `master` does not store the result except in `FETCH_HEAD`. *Long thread (root 2026/09/19/14-47-26): 85 replies so far from 6 participants over 62 days; 2 messages that day.*
+- Patrick Steinhardt proposed moving commit-graph generation into `odb_optimize()` so the object database can detect discarded objects and rewrite the graph, saying he will send a fix series once his pluggable commit-graph work lands.
+- Elia Pinto posted v3 of "status: reword message for a missing upstream branch"; Junio C Hamano approved the refactoring but identified an unresolved bug where `push.default=upstream` with a different pushRemote wrongly suggests `git push` would create the upstream.
+- Jasper Mayone confirmed that `git branch --delete-integrated` dies with "fatal: unable to read blob object" when a path is a gitlink upstream and regular files on both sides, and proposed recording the base mode and requiring `S_ISREG` in `change_state_at()`. *Long thread (root 2026/09/29/07-30-30): 60 replies so far from 7 participants over 52 days; 1 message that day.*
+- Adrian Ratiu confirmed a linked-worktree submodule breakage via the absorb path and agreed to restructure the `is_worktree` check in v2; Junio C Hamano endorsed actually checking the submodulePathConfig extension in all three places.
+- Dominik Maier posted a patch clearing the file-static `server_capabilities_v2` vector in `discover_version()` and `process_capabilities_v2()` so v2 capabilities do not bleed across in-process handshakes.
+- **Worktree series drops %(currentworktree)**: Jasper Mayone confirmed 4/5 is dropped since it only supported 5/5, and will keep Phillip Wood's %(HEAD) extension idea in mind. *Long thread (root 2026/10/21/17-33-36): 42 replies so far from 8 participants over 30 days; 1 message that day.*
+
+- Kaartic Sivaraam posted v2 of a patch making test-lib run EXPENSIVE tests one at a time via a shared lock directory, fixing CI OOM hangs.
+- Maik Riechert posted v2 skipping the leading-path symlink check for fsmonitor-valid entries in diff-lib, reporting `git diff HEAD` dropping from 57ms to 26ms on 100k files; Junio C Hamano corrected the claim that the `S_ISDIR` check cannot trigger and said he will queue it.
+- Patrick Steinhardt clarified that the reftable reflog-expire series' last patch is only a doc change and confirmed `--dry-run` already works correctly, the change being performance-only.
+- Justin Tobler posted v2 of the series eagerly creating the ODB transaction temporary directory; Patrick Steinhardt said the version looks sensible and Junio C Hamano said "Will queue".

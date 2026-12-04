@@ -1,55 +1,30 @@
 # Git mailing list daily digest for 2026/11/19
 
-## Long threads
-
-### fetch: limited branch fetching via remote.<name>.fetchRefmap
-
-*Long thread: 85 replies so far from 6 participants over 62 days; 2 messages that day.*
-
-In a shallow single-branch clone, `git remote add` installs the default refspec, so the next fetch downloads every branch of the new remote. Harald Nordgren's series adds `remote.<name>.fetchRefmap`, makes a refmap-only remote fetch the branches local branches track, and adds `git remote add --limited-fetch`. Today Phillip Wood confirmed that `--refmap` overrides the `.fetchRefmap` config and agreed that a refspec with its own destination should ignore the refmap; Junio C Hamano restated the agreement using `+refs/heads/master:refs/heads/main` so the refmap takes precedence, and asked Phillip to confirm his understanding.
-
-### branch: --delete-integrated for squash-merged branches
-
-*Long thread: 60 replies so far from 7 participants over 52 days; 1 message that day.*
-
-Harald Nordgren's series adds `--delete-integrated` to `git branch`, deleting a branch when an upstream commit since the fork point contains all its changes, as after a squash or rebase merge. Today Jasper Mayone confirmed Junio C Hamano's reading: when a gitlink becomes different regular files on both sides, the command dies with "fatal: unable to read blob object" and deletes nothing, not a segfault. He fixed it by recording the base mode and requiring `S_ISREG(change->base_mode)` in `change_state_at()`, keeping the branch and t3200 passing.
-
-### builtin/rerere: convert to subcommands
-
-*Long thread: 42 replies so far from 6 participants over 24 days; 2 messages that day.*
-
-Patrick Steinhardt's series modernizes `git-rerere(1)` to parse subcommands with `OPT_SUBCOMMAND()`. Today he posted v5, which documents the backwards-incompatible `--skip-locked` placement, fixes the stale `git rerere diff` documentation and the missing-synopsis regression for unknown subcommands, and NULL-terminates argv. Junio C Hamano reviewed patch 11/13, confirming that rejecting `--[no-]rerere-autoupdate` for subcommands fixes a bug, and accepted that the default "perform" help text is now hard to discover.
-
-### worktree: treat a branch being rebased or bisected as checked out
-
-*Long thread: 42 replies so far from 8 participants over 30 days; 1 message that day.*
-
-Jasper Mayone's series makes `git worktree remove` refuse a worktree mid-operation without `--force` and makes `%(worktreepath)` name the worktree rebasing or bisecting a branch. Today he dropped patch 4/5 (`%(currentworktree)`) and agreed to stop the series at 3/5, since Junio C Hamano wanted the "+" marker kept on the branch his own worktree is bisecting and 4/5 existed only to support 5/5.
-
-### http: exponential backoff and retry configuration
-
-*Long thread: 27 replies so far from 4 participants over 20 days; 3 messages that day.*
-
-Ravi Mistry's series fixes the HTTP 429 retry count and Trace2 timing, adds exponential backoff, `http.retryStatusCodes`, `post_rpc()` retries, and a 10-second `http.retryAfter` default. Today Patrick Steinhardt proposed documenting that providers are expected to return 429 when overloaded, with other codes framed as a workaround for buggy providers; Ravi Mistry agreed and posted v4, which restricts `post_rpc()` retries to read-only services so pushes are not retried and honors an explicit "Retry-After: 0".
-
 ## The day in brief
 
-Ravi Mistry posted v4 of the HTTP retry series, restricting retries to read-only services. Jasper Mayone fixed `--delete-integrated` handling of gitlink-to-file changes and dropped `%(currentworktree)` from the worktree series. Dominik Maier sent hardening patches for packfile delta headers, EWAH bitmaps, and filter-branch state loading.
+Dominik Maier sent three hardening patches covering `git-filter-branch` state-branch loading, `git-cvsexportcommit` `-W` mode, and packfile delta header parsing. Justin Tobler posted v2 of a series making ODB transaction temporary directory creation eager, which Junio C Hamano said "Will queue". Several other fixes and refactors advanced across `mv`, ewah bitmaps, fsmonitor diff, status upstream messaging, and fetch refmap handling.
 
 ## Notable threads
 
+### filter-branch: validate hex OIDs in state-branch map
+
+Dominik Maier submitted a patch to `git-filter-branch.sh` that validates hexadecimal object IDs when `--state-branch` loads an existing `filter.map` blob. The patch reads lines with `IFS= read -r line`, requires `$from_commit` to be non-empty lowercase hex and `$to_commit` to contain only lowercase hex digits and spaces (allowing empty for pruned commits) before writing `../map/$from_commit`, and dies with "Unable to load state from $state_branch:filter.map" on invalid entries. This prevents a malformed or untrusted state branch containing empty keys, slashes, backslashes, or `..` segments from writing outside `$tempdir/map`. Tests in `t/t7003-filter-branch.sh` reject path-traversing `../../escaped` and backslash entries.
+
+### cvsexportcommit: avoid shell in -W git calls
+
+Dominik Maier submitted a patch to `git-cvsexportcommit.perl` fixing shell injection in `-W` mode. Previously, `$go_back_to` read from `git symbolic-ref HEAD` was passed unquoted to single-argument `system("git checkout $go_back_to")` and `system("git symbolic-ref HEAD $go_back_to")`, so a branch name containing shell metacharacters such as `;` would invoke `/bin/sh -c` and execute unintended tokens. The patch chomps `$go_back_to` and switches both calls to list-form `system('git', ...)`, and adds a test in `t/t9200-git-cvsexportcommit.sh` verifying a branch named `topic;false` is restored correctly.
+
 ### packfile: bound delta header size reads
-Dominik Maier replaced `get_delta_hdr_size()` with `decode_delta_hdr_size()`, returning -1 on EOF, unterminated varints, or `size_t` shift overflow, and bounded `get_size_from_delta()`'s reads by `stream.total_out`; the old code read uninitialized stack bytes or past the 20-byte `delta_head[]` on corrupt packfiles. `patch_delta()` handles the error return, with regression tests in `t/t5300-pack-object.sh`.
 
-### ewah: validate rlw bounds in ewah_read_mmap
-Dominik Maier added validation of the serialized word count, RLW offset, and per-header literal word counts in `ewah_read_mmap()`, which previously trusted them and could leak memory or read out of bounds. Corrupt bitmaps are now rejected, `next_word()` and `rlwit_init()` are clamped as defense in depth, and `t/t5310-pack-bitmaps.sh` covers the corrupt cases.
-
-### filter-branch: check hex oids in state-branch map
-Dominik Maier's patch requires each "from:to" line from a `--state-branch` `filter.map` to have a non-empty lowercase-hex source and a hex-or-space target before writing `../map/$from_commit`, so entries with slashes, backslashes, or ".." segments die with "Unable to load state from ...:filter.map" instead of writing outside `$tempdir/map`; `t/t7003-filter-branch.sh` covers traversal and backslash entries.
+Dominik Maier submitted a patch to the packfile code replacing `get_delta_hdr_size()` with `decode_delta_hdr_size()`, which returns -1 on EOF, unterminated varints, or size_t shift overflow. Previously, `get_size_from_delta()` inflated up to 20 bytes into a stack buffer and `get_delta_hdr_size()` could read uninitialized stack bytes or one byte past the buffer on a corrupt local packfile. The patch bounds the read top by `stream.total_out` in `get_size_from_delta()`, updates `patch_delta()` to check the new return value, and adds tests in `t/t5300-pack-object.sh` for unterminated, out-of-bounds, and truncated varint cases.
 
 ## In brief
-- Elia Pinto posted v3 of the loose-object size series: size mismatches get their own error message, loose-object sizes use `size_t` end to end, and `git cat-file --batch` no longer writes past 2-4 GiB objects.
-- Dominik Maier cleared the file-static `server_capabilities_v2` vector between handshakes so v2 capabilities no longer bleed across remotes, fixing "mismatched object format" errors in `git remote show r1 r2`.
-- Dominik Maier fixed `git mv -f` so a forced overwrite still runs the symlinked-leading-path check when the target beyond the symlink exists.
-- Elia Pinto posted v3 rewording the missing-upstream `git status` message; Junio C Hamano flagged a remaining case where a different pushRemote still gets a `git push` suggestion.
-- **Patrick Steinhardt on geometric maintenance fix**: He proposed moving commit-graph generation into `odb_optimize()` to fix the bug, once his pluggable series lands.
+
+- Dominik Maier posted a patch adding validation to `ewah_read_mmap()` to reject corrupt `.bitmap` files: non-zero `buffer_size` fitting the mmap length, RLW header literal word counts within `buffer_size`, rlw offset pointing to the final header, plus clamped `next_word()`/`rlwit_init()`, with tests in `t/t5310-pack-bitmaps.sh`.
+- Dominik Maier fixed `git mv -f` so a forced overwrite of an existing target beyond a symlinked leading path still runs `has_symlink_leading_path()` and other destination checks, with a test in `t/t7001-mv.sh`.
+- Justin Tobler posted v2 of the 6-patch series making ODB transaction temporary directory creation eager for all transactions; Patrick Steinhardt said the changes look sensible, and Junio C Hamano said "Will queue".
+- Maik Riechert posted v2 of "diff-lib: skip leading path check for fsmonitor-valid entries", reporting `git diff HEAD` on 100,000 files drops from 57ms to 26ms; Junio C Hamano corrected the explanation of the S_ISDIR check and said he will queue the patch.
+- Elia Pinto posted v3 of "status: reword message for a missing upstream branch"; Junio C Hamano approved the refactoring but identified an unresolved bug with push.default=upstream and a differing pushRemote.
+- Phillip Wood agreed that a refspec with an explicit destination should ignore the refmap; Junio C Hamano questioned whether that agreement was understood correctly regarding bare `master` versus explicit destinations. *Long thread: 85 replies so far from 6 participants over 62 days; 2 messages that day.*
+- Patrick Steinhardt proposed moving commit-graph generation into `odb_optimize()` to fix geometric maintenance pruning commits without updating the commit-graph, and will send a fix once his pluggable commit-graph series lands.
+- Jasper Mayone agreed to stop the worktree series at 3/5, dropping `%(currentworktree)` and the branch-marking change. *Long thread: 42 replies so far from 8 participants over 30 days; 1 message that day.*
