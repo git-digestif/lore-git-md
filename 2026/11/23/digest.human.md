@@ -1,41 +1,23 @@
 # Git mailing list daily digest for 2026/11/23
 
-## Long threads
-
-### branch: let --delete-merged find squash merged branches
-
-*Long thread: 71 replies so far from 7 participants over 56 days; 1 message that day.*
-
-This series adds `git branch --delete-integrated <pattern>` to the branch builtin, which works like `--delete-merged` but also deletes branches merged through "Squash and merge" or "Rebase and merge", naming the upstream commit that landed them. Earlier revisions fixed a crash when a submodule path was replaced by different regular files on both sides, made the file merge a plain text merge that ignores `.gitattributes` drivers, and added `--dry-run` support for `-d` and `-D`. Today Junio C Hamano acknowledged that v10's `--dry-run` support for `-d` and `-D` is much improved, while noting that branch creation and renaming still lack `--dry-run` support and suggesting the design should eventually treat dry-run as something all operation modes support.
-
-### utf8: bounds-related fixes and a doc fix
-
-*Long thread: 35 replies so far from 3 participants over 8 days; 6 messages that day.*
-
-Dirk Gouders's series fixes `utf8_strnwidth()` in `utf8.c`, which disregarded its `len` argument, and corrects its comment; v5 keeps Junio C Hamano's functions while using an array index in the `_counted` variant to avoid computing `s + len` and O(n^2) degradation, passing `SIZE_MAX` in the wrapper for NUL-terminated strings. Today Junio C Hamano reviewed each v5 patch: he approved the core idea of `display_mode_esc_sequence_len_counted()` but required a chronological sign-off chain, removal of an unneeded include, `cl_assert_equal_u()` for size_t values, and wording changes, asked patch 3/4's message to state the externally observable symptom of an escape sequence reaching past `len`, and said that apart from those issues the series looks in very good shape. Dirk Gouders replied that he would fix the sign-off order, shorten the long test lines, and test whether the `_counted` variant can be avoided in `strbuf_add_wrapped_text()`.
-
 ## The day in brief
-
-Junio C Hamano's reviews moved two long-running series closer to completion: the utf8 bounds fixes look in very good shape apart from listed nits, and the `--delete-integrated` dry-run handling was acknowledged as much improved. Aniket Gupta's `git history` worktree-safety patch drew a concrete bare-repository hole that he plans to fix in v2, and his bundle-uri series earned a look-good from Derrick Stolee plus one redundant-error nit.
+Aniket Gupta's patch to make `git history` refuse to rewrite branches checked out in other worktrees drew review and exposed a bare-repository bug slated for a v2. brian m. carlsson posted v4 of a fix to hash algorithm detection in repository setup, which Junio C Hamano reviewed with suggestions for simplification. Discussion also continued on a proposed `^/` server-root-relative submodule URL syntax.
 
 ## Notable threads
 
-### history: refuse to rewrite branches used by other worktrees
+### `git history` refusing to rewrite branches used by other worktrees
+Aniket Gupta posted a patch to the `history` builtin making `git history` refuse to rewrite local branches that contain the target commit and are checked out in another worktree, including branches being rebased or bisected (via `branch_checked_out()`), while skipping the current worktree's own branch and refusing under `--dry-run` as well. Phillip Wood called it a useful improvement, asked about a rebase running in the same worktree and whether `--update-refs=head` is checked against other worktrees, and suggested the advice documentation say what `git history` refuses to do. Junio C Hamano then identified a bug: in a bare repository whose HEAD points at a branch checked out in another worktree, the current-worktree skip lets `git history drop` move that branch and desynchronize the other worktree's index and working tree. Aniket Gupta confirmed the bug reproduces and said v2 would ask other worktrees whether they use the current branch instead of skipping it by name, with tests.
 
-This patch makes `git history` refuse to rewrite local branches that another worktree has checked out, matching what `git branch -f` and `git rebase --update-refs` already do, since otherwise the other worktree is left showing staged changes nobody made. Today Phillip Wood reviewed it as a useful improvement and asked about same-worktree rebase interactions and documentation; Junio C Hamano identified a bare-repository hole where HEAD points at a branch checked out in another worktree; Aniket Gupta confirmed the repro and said v2 will ask the other worktrees whether they use the current branch instead of skipping it by name, with tests for each subcommand.
+### `^/` server-root-relative submodule URLs
+Stanislav Aleksandrov's RFC proposes resolving submodule URLs starting with `^/` against the superproject remote's server root, like `../` but from the root of the server, so a superproject forked to a different path depth keeps working. D. Ben Knoble reviewed, asking whether the implementation would block later local-path support and suggesting the `git-submodule` documentation be restructured into an explicit list of URL forms. Junio C Hamano objected that calling `^/` an "absolute path" is misleading for scp-style URLs like `git@host:group/super.git`, proposing "paths relative to the server-root" instead, and identified a parsing flaw in `skip_bracketed_host()`: it scans for `@[` past the first slash, so a remote like `host:dir/@[x]:y/repo.git` yields a corrupt URL.
 
-### submodule: make '^/' work like '../' but with an absolute path
-
-This RFC resolves a submodule URL starting with `^/` against the superproject's remote from the server root, so `../../org/lib.git` style URLs survive forking to a different depth. Today D. Ben Knoble asked about documentation structure, local-path support, and the hand-rolled parsing in `root_relative_url()`; Junio C Hamano objected to calling `^/` an "absolute path" for scp-style URLs and identified a parsing flaw in `skip_bracketed_host()` where `@[` in an scp-style path can advance past the first colon and corrupt the resolved URL.
-
-### bundle-uri: do not die on unresolvable relative URIs
-
-Aniket Gupta's v4 adds `relative_url_gently()` so a bundle list entry with an unresolvable relative URI is reported and skipped instead of killing the whole clone, naming the original URL in the error. Today Derrick Stolee said the version looks good to him, while Junio C Hamano pointed out that a failing entry stays in the `.bundles` hashmap with a NULL uri and can emit a redundant second error; Aniket Gupta confirmed and said v5 will drop the bundle from the list when its URI cannot be resolved.
+### Hash algorithm detection in repository setup
+brian m. carlsson posted v4 of "setup: fix hash algorithm detection", restructuring selection so a command-line `--object-format` wins, an existing repository keeps its algorithm, and otherwise environment, config, then `GIT_HASH_DEFAULT` apply, with a loud refusal to reinitialize with a different hash. Junio C Hamano said the v4 changes look good, confirmed the underlying bug mechanism (the default hash being overwritten to SHA-1 for new repositories), and suggested simplifying a guard to `repo_fmt->version >= 0`. He also reported a test script bug in "re-init does not modify hash from config" where `test_when_finished` does nothing in a subshell; carlsson said a reroll would follow.
 
 ## In brief
+- Aniket Gupta posted v4 of "bundle-uri: do not die on unresolvable relative URIs", making the clone report and carry on instead of aborting; Derrick Stolee said it looks good, and Junio C Hamano noted a failing bundle entry can emit an extra "has no uri" error, which Gupta will fix by dropping the bundle from the list in v5.
+- **utf8 v5 review: Junio close to done, Gouders counters**: Junio C Hamano reviewed all four v5 patches with minor nits and said the series is "getting closer to the finish line"; Dirk Gouders replied proposing alternatives for long test lines and questioning whether strlen() could eliminate the _counted variant. *Long thread: 35 replies so far from 3 participants over 8 days; 6 messages that day.*
 
-- brian m. carlsson posted v4 of "setup: fix hash algorithm detection", restructuring `repository_format_configure()` so a command-line hash wins and re-initializing with a different hash is rejected; Junio C Hamano said the changes look good, then flagged a pointless `hash_algo` check and a test-script failure caused by `test_config_global` in a subshell, which brian m. carlsson will address in a reroll.
-- Adrian Ratiu posted v2 of the five-patch series supporting linked worktrees in recursive submodule checkout, replacing a `BUG()` with an error, centralizing the `extensions.submodulePathConfig` advice, and validating the git dir after absorbing.
-- Phillip Wood reviewed Wonseok Oh's fix clearing the saved HEAD OID when cherry-picking onto an unborn branch as a good immediate fix, tracing the uninitialized-variable use to a 2016 commit and suggesting future work on abort semantics.
-- Johannes Schindelin posted v2 of the five-patch Coverity overflow series, including rejecting quantities above `INT_MAX` in `approxidate` relative-time multiplication.
-- Laveesh Bansal gave a `Reviewed-by` on Wasswa Edson's `OPT_SUBCOMMAND()` conversion of `git credential` and posted a detailed review write-up that Junio C Hamano called really helpful.
+- Wonseok Oh's patch clears the saved HEAD OID to the null OID when cherry-picking onto an unborn branch so `--abort` reports "cannot abort from a branch yet to be born" instead of "Could not parse object"; Phillip Wood reviewed it as a good immediate fix and traced the underlying behavior to older commits.
+- Adrian Ratiu posted v2 of "submodule: support linked worktrees in recursive checkout", fixing crashes and breakage when a submodule is a linked worktree of its repository, including accepting a linked worktree as the submodule's git dir.
+- Harald Nordgren's v10 of "branch: let --delete-merged find squash merged branches" adds `--delete-integrated`; Junio C Hamano reviewed it and proposed that `--dry-run` should eventually be supported by all branch operation modes, with unsupported ones stating so explicitly. *Long thread: 71 replies so far from 7 participants over 56 days; 1 message that day.*
