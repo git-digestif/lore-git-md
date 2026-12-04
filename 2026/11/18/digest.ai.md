@@ -1,70 +1,48 @@
 # Git mailing list daily digest for 2026/11/18
 
-## Long threads
-
-### branch: `--delete-integrated` for squash-merged branches
-
-*Long thread (root 2026/09/29/07-30-30): 59 replies so far from 7 participants over 51 days; 1 message that day.*
-
-Harald Nordgren's series adds `--delete-integrated` to `git branch` so that branches squash- or rebase-merged on hosting services, whose tips are unreachable, are deleted when an upstream commit contains all their changes, naming that commit in the output. Earlier revisions refined index reading and added tests; v8 reworded commit messages. Today Junio C Hamano flagged a potential crash in patch 4/4: when a path originally a gitlink is replaced with different regular files on both the branch and upstream, `change_state_at()` returns `CHANGE_NEEDS_MERGE`, causing `merge_keeps_upstream()` to call `read_mmblob()` on the submodule's commit object and crash. He also noted `collect_branch_changes()` records the branch mode but not the base mode, and asked whether he was misreading the code flow.
-
-### builtin/rerere: convert to subcommands
-
-*Long thread (root 2026/10/27/10-46-43): 41 replies so far from 6 participants over 23 days; 4 messages that day.*
-
-Patrick Steinhardt's 12-patch v4 series converts `git rerere` to proper subcommands via `OPT_SUBCOMMAND()`, with a documented backwards-incompatible change: options before the subcommand, such as `git rerere --skip-locked gc`, are no longer accepted, which Junio accepted. Today Patrick acknowledged that the `diff` documentation still wrongly claims extra arguments are passed to the system `diff` command and will fix it; he retracted his earlier claim that the new "too many arguments" error for `git rerere unknown` was an improvement, calling it a regression since the synopsis used to print, and will fix it; he also agreed `CALLOC_ARRAY(args_copy, args.nr)` may not allocate the terminating NULL. Junio refined the fix: `COPY_ARRAY()` can stay, but `CALLOC_ARRAY()` needs one more element.
-
-### http: exponential backoff and retry configuration
-
-*Long thread (root 2026/10/31/15-57-00): 25 replies so far from 4 participants over 19 days; 10 messages that day.*
-
-Ravi Mistry's v3 series fixes the off-by-one retry count and Retry-After Trace2 timing in HTTP 429 handling, adds exponential backoff when no Retry-After header is present, adds `http.retryStatusCodes`, extends retries to `post_rpc()`, and defaults `http.retryAfter` to 10 seconds. Today Patrick Steinhardt reviewed all five patches: he objected to pushing retry configuration onto users in 3/5, and to retrying POST requests in 4/5 since they are not necessarily idempotent, for example `push_git()` to `git-receive-pack`. Ravi Mistry replied agreeing to restrict `post_rpc()` retries in v4 to read-only services (`git-upload-pack`, `git-upload-archive`) with a push test, to keep 429 as the default status code with 5xx opt-in, and to honor an explicit `Retry-After: 0` by inspecting the header when `CURLINFO_RETRY_AFTER <= 0`.
-
-### repo: revision filtering for "repo structure"
-
-*Long thread (root 2026/09/24/16-45-02): 20 replies so far from 5 participants over 56 days; 4 messages that day.*
-
-Mark C. Chu-Carroll's patch adds `[<revs>...]` to `git repo structure` so the object set can be limited by rev expressions when diagnosing performance issues; specifying revs causes a double ref-walk because `setup_revisions()` does not count refs. Earlier Patrick Steinhardt approved v7, and Junio had noted the tests break under SHA-256. Today Mark posted v8 adding a SHA1 prerequisite to the new tests, planning to rework them later. Junio then raised concerns: the implementation would lose `--` without `PARSE_OPT_KEEP_DASHDASH`, `included_revision_args` should be based on `revs.rev_input_given` rather than `argc > 1`, and the error path leaks `revs` because `release_revisions()` is not called; he also noted hardcoded `.disk_size` values make the tests brittle across zlib implementations.
-
-### utf8: counted variant of display_mode_esc_sequence_len()
-
-*Long thread (root 2026/11/17/16-50-41): 13 replies so far from 3 participants over 2 days; 8 messages that day.*
-
-Junio C Hamano's patch adds `display_mode_esc_sequence_len_counted(ptr, len)` so counted buffers in `utf8_strnwidth()`, `strbuf_utf8_replace()`, and `strbuf_add_wrapped_text()` never scan past their end, keeping the original NUL-terminated function as a wrapper. Today Dirk Gouders agreed to take over the patch as his own series. Andy Koppe noted the function also processes expanded custom formats and message text that may contain colon-separated SGR subparameters, and gave `\033\[[0-9:;]*m` as the complete SGR regex, confirming `\033[:;m` is valid; Dirk and Andy agreed not to mix the colon change into this patch.
-
 ## The day in brief
-Patrick Steinhardt posted a four-patch series fixing the auto-maintenance reflog-expire condition that spawned `git reflog expire` on every run, with reftable optimizations cutting `git maintenance run --auto` from 853ms to 19ms. Junio C Hamano flagged a potential crash in the `--delete-integrated` branch-deletion patch when a gitlink is replaced by regular files on both sides. Ravi Mistry agreed to restrict HTTP POST retries to read-only services after Patrick Steinhardt objected that pushes are not idempotent.
+
+Junio C Hamano flagged a potential crash in the new `git branch --delete-integrated` code when a gitlink path is replaced by regular files on both sides. Patrick Steinhardt's reflog-expiration performance series and Ravi Mistry's HTTP retry series both drew substantive review, with Mistry agreeing to restrict POST retries to read-only services. Adrian Ratiu's submodule linked-worktree series and Mark C. Chu-Carroll's `git repo structure` filtering patch also advanced with review feedback.
 
 ## Notable threads
 
-### refs/reftable: reflog expiration performance
+### `git branch --delete-integrated` for squash-merged branches
+
+*Long thread (root 2026/09/29/07-30-30): 59 replies so far from 7 participants over 51 days; 1 message that day.*
+
+This series adds `--delete-integrated` to `git branch` so that branches merged via GitHub "Squash and merge" or "Rebase and merge" -- whose tips are unreachable from upstream -- are treated as merged when some upstream commit contains all their changes, naming that commit in the output. Earlier revisions refined index reading and added tests for branches whose changes did not land. Today Junio C Hamano noted that `collect_branch_changes()` records the branch mode but never the base path's mode, and asked whether a gitlink path replaced by different regular files on both branch and upstream would make `change_state_at()` return `CHANGE_NEEDS_MERGE`, sending `merge_keeps_upstream()` to `read_mmblob()` the gitlink commit and crash -- "Or am I misreading the code flow?"
+
+### Submodule linked worktrees in recursive checkout
+
+Adrian Ratiu posted a 3-patch series fixing crashes (`BUG()`) and broken submodules when a submodule is a linked worktree of its repository during recursive checkout, a problem reported by Andreas Wendleder. Patch 1/3 makes `validate_submodule_legacy_git_dir()` return an error instead of `BUG()`; patch 2/3 shows the `extensions.submodulePathConfig` suggestion only when the extension is disabled; patch 3/3 adds `validate_submodule_gitfile_dir()` to accept a git dir at `<common-dir>/worktrees/<id>`. Junio C Hamano reviewed all three patches, suggesting the new comment in 1/3 state why the git dir and submodule name must match, pointing out a similar unconditional message in `builtin/submodule--helper.c:clone_submodule()`, and questioning whether the worktree check in 3/3 belongs outside the `submodule_uses_gitfile()` branch. Ratiu agreed the `BUG()`-to-error switch makes sense and will drop the comment addition in v2.
+
+### Reflog expiration performance
 
 *Long thread (root 2026/11/18/09-30-59): 9 replies so far from 4 participants over 1 day; 10 messages that day.*
 
-Patrick Steinhardt posted a four-patch series after noticing auto-maintenance blocked ~800ms spawning `git reflog expire`: the `--auto` condition treated every reflog entry as unreachable, overcounting prunable entries. The series fixes the condition to evaluate only against `gc.reflogExpire`, skips writing a new reftable on dry-run or no-op expires, and fixes a documentation typo; benchmarks show `git maintenance run --auto` dropping from 853.2ms to 18.6ms. Karthik Nayak and Toon Claes reviewed with minor remarks; Junio asked whether the dry-run change is performance-only.
+Patrick Steinhardt posted a 4-patch series after noticing commands hanging roughly 800ms because auto-maintenance spawned `git reflog expire`: the reflog-expire auto-condition treated every entry as unreachable, overcounting prunable entries. The series fixes the auto-condition to only consider `gc.reflogExpire` and optimizes the reftable backend to skip writing tables on dry-run and no-op expires. Karthik Nayak called patch 1/4 a nice find and said the changes look sensible; Toon Claes asked about consistent use of `GIT_MAX_RAWSZ` versus `rawsz` and agreed the undercounting tradeoff in 3/4 is worthwhile; Junio C Hamano asked whether `--dry-run` already discarded written data, i.e. whether 1/4 is performance-only.
 
-### fsmonitor: directory moved into working tree not watched
-John Mellor reported that on Linux, moving a directory into the working tree from outside leaves the built-in fsmonitor daemon watching only its subdirectories, not the directory itself, so edits to files directly inside it are invisible to status and related commands. He diagnosed `rename_dir()` in `compat/fsmonitor/fsm-listen-linux.c` not calling `add_watch(path)` in the "moved from outside" branch, and suggested calling `add_watch(path, data)` there.
+### HTTP 429 retry handling and exponential backoff
 
-### apply: reject corrupt "diff --git" headers
-Tanga Joris's Outreachy series makes `git apply --check` report corrupt `diff --git` headers as errors instead of dying on an assertion. Today Junio C Hamano argued the 1/3 test only passes because the bogus line names the same file as the next line, and that such a line should be diagnosed as corrupt input. Tanga agreed `find_header()` should stop and report a corrupt patch when a `diff --git` line has nothing after it, making 1/3 unnecessary, and asked whether that matched Junio's intent before sending v4.
+*Long thread (root 2026/10/31/15-57-00): 25 replies so far from 4 participants over 19 days; 10 messages that day.*
 
-### diff-lib: skip leading path check for fsmonitor-valid entries
-Maik Riechert posted a patch making `check_removed()` return immediately for entries with `CE_FSMONITOR_VALID`, skipping the `has_symlink_leading_path()` lstat walk; fsmonitor would have reported any leading-directory symlink replacement and cleared the bit. `git diff HEAD` on 100,000 files drops from 57ms to 26ms. Junio C Hamano reviewed it as OK assuming the valid bit is trustworthy, with a style suggestion.
+Ravi Mistry's v3 series addresses gaps in HTTP 429 retry support: an off-by-one retry count and Retry-After Trace2 timing, exponential backoff when no Retry-After header is present, a configurable `http.retryStatusCodes`, retries for POST requests in `post_rpc()`, and a patch 5/5 defaulting `http.retryAfter` to 10 seconds. Today Patrick Steinhardt reviewed all five patches: he objected to pushing per-server configuration onto users in 3/5, and to retrying non-idempotent POSTs such as `git-receive-pack` in 4/5. Mistry replied that he will restrict `post_rpc()` retries in v4 to read-only services (`git-upload-pack` and `git-upload-archive`) with a push test, defended the configurable status codes with 429 remaining the default, and agreed an explicit `Retry-After: 0` should be honored, planning to inspect the header when `CURLINFO_RETRY_AFTER <= 0`.
 
-### object-file: loose object size checks
-Elia Pinto's v2 series widens object sizes to `size_t` on LLP64 platforms. Today Patrick Steinhardt agreed `unpack_loose_rest()` should verify the inflated stream produces exactly the header-declared size and report mismatches as corrupt, suggested replacing `strlen()` with `memchr()`, and asked whether the error should name differing expected and actual sizes. Junio clarified the "opposite case" where initial inflation already covers header and payload.
+### Revision filtering in `git repo structure`
+
+*Long thread (root 2026/09/24/16-45-02): 20 replies so far from 5 participants over 56 days; 4 messages that day.*
+
+Mark C. Chu-Carroll posted v8 of the patch adding `[<revs>...]` filtering to `git repo structure`, which summarizes repository contents for diagnosing performance issues; with revs given, the object set is limited by the rev specification. The only v8 change is a SHA1 prerequisite for the new tests, after Junio C Hamano reported they break with SHA-256 due to hardcoded 40-hex-digit constants. Today Junio also noted that hardcoding `.disk_size` values would make the tests brittle across zlib implementations, and raised three concerns: `PARSE_OPT_KEEP_ARGV0 | PARSE_OPT_KEEP_UNKNOWN_OPT` without `PARSE_OPT_KEEP_DASHDASH` would lose `--`; `included_revision_args` should initialize from `revs.rev_input_given` rather than `argc > 1`; and the unrecognized-argument error path leaks `revs` resources because `release_revisions()` is not called.
 
 ## In brief
-- Adrian Ratiu posted a three-patch series fixing recursive-checkout failures when a submodule is a linked worktree, replacing a reachable `BUG()` with an error; Junio questioned the `is_worktree` check placement for nested submodules.
-- Christian Couder reviewed the `repo.concern.*` threshold configuration patch with type-safety suggestions such as `size_t` and `git_config_size_t()`.
-- Patrick Steinhardt reviewed Elia Pinto's pack size_t series, criticizing verbose commit messages and questioning casts pending another in-flight series.
-- Junio C Hamano questioned the reworded missing-upstream status message's `push_creates()` logic, asking about narrow push refspecs and `push.default=nothing`.
-- Pushkar Singh posted v4 making manual maintenance fail on lock acquisition while automatic and scheduled runs skip non-fatally, with Trace2 `lock/skip` events.
-- Junio C Hamano approved the tree-walk size_t series, suggesting a constant sanity check be hoisted to `init_tree_desc()`.
-- Noam Cohen posted a patch making `git ls-tree -z --format` output `%(path)` verbatim; Junio called the change trivially correct.
-- Dirk Gouders posted v2 fixing `utf8_strnwidth()` bounds and its comment; Andy Koppe noted the comment also wrongly says "null-terminated".
-- Christian Couder's series widens `odb_write_object()` to `size_t`; Patrick Steinhardt noted overlap with Elia Pinto's series and Couder will rebase.
-- Julia Evans reported test-reader feedback on her branches tutorial and suggested a table of contents and a future remotes guide.
-- Jakub Kulik posted a fix quoting redirection targets in t1017; Junio will queue it.
-- Jakub Kulik posted a fix accepting positive `uname(2)` returns; Junio approved.
+
+- John Mellor reported that with the Linux built-in fsmonitor daemon, moving a directory into the working tree from outside leaves edits to files directly inside it invisible to `git status` and friends, because `rename_dir()` in `compat/fsmonitor/fsm-listen-linux.c` skips `add_watch(path)` for the directory itself; he suggested calling it in that branch.
+- Tanga Joris's series makes `git apply --check` report corrupt `diff --git` headers as errors instead of dying on an assertion; Junio C Hamano argued `find_header()` should diagnose a bogus `diff --git` line as corrupt input, which Joris agreed would simplify the series in a v4.
+- Maik Riechert posted a patch making `check_removed()` in diff-lib.c return immediately for `CE_FSMONITOR_VALID` entries, skipping `has_symlink_leading_path()`; Junio C Hamano said it looks OK assuming the flag is trustworthy.
+- Pushkar Singh posted v4 making manual `git maintenance` fail non-zero when `objects/maintenance.lock` is held while `--auto`/`--schedule` skip non-fatally, passing `--no-auto-maintenance` to prefetch child fetches, and adding a Trace2 `lock/skip` event.
+- Patrick Steinhardt called the short-stream case in Elia Pinto's loose-object size check "certainly fishy" and asked about the opposite case; Junio C Hamano answered it is when the initial 32-byte inflation unpacks both header and payload.
+- Elia Pinto posted v2 using `size_t` when receiving and verifying packs to fix 4GiB+ truncation on LLP64; Patrick Steinhardt asked whether `parse_object_buffer()` and `fsck_object()` notice when inspecting only a prefix of a large object.
+- Junio C Hamano called Elia Pinto's `size_t` tree-size patches "looks good" and "sounds good to me", noting 2/2 alone does not fix end-to-end 4GiB truncation on Windows.
+- Dirk Gouders posted v2 of a utf8 bounds-fix series adding `display_mode_esc_sequence_len_counted()`; Junio C Hamano affirmed 4/4 as "Well spotted, and nicely done", and Andy Koppe noted the `utf8_strnwidth()` comment also wrongly says "null-terminated".
+- Noam Cohen posted a patch making `git ls-tree -z --format` output `%(path)` verbatim like `git ls-files`; Junio C Hamano called it "trivially correct".
+- Patrick Steinhardt acknowledged review findings on his v4 `builtin/rerere` subcommand series -- stale `diff` documentation, an unknown-subcommand usage regression he will fix, and a `CALLOC_ARRAY` sizing fix that Junio C Hamano refined to allocate one extra element for the terminating NULL. *Long thread (root 2026/10/27/10-46-43): 41 replies so far from 6 participants over 23 days; 4 messages that day.*
