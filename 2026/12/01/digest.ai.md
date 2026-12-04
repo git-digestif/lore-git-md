@@ -1,67 +1,44 @@
 # Git mailing list daily digest for 2026/12/01
 
-## Long threads
-
-### branch: let --delete-integrated find squash-merged branches
-
-*Long thread (root 2026/09/29/07-30-30): 79 replies so far from 8 participants over 64 days; 1 message that day.*
-
-Harald Nordgren's series adds `git branch --delete-integrated <pattern>` to `builtin/branch.c`, which deletes branches whose changes landed upstream via squash or rebase merges even when their tips are not reachable, naming the upstream commit in the output. Earlier, v11 was posted with `--dry-run` naming the unsupported operation in its error, and Ben Knoble proposed unifying `--delete-merged` and `--delete-integrated` into a single `--delete-integrated[=merged,squashed,rebased]` option. Today Kristoffer Haugsbakk asked what GitGitGadget did to the Cc list.
-
-### builtin/rerere: convert to use subcommands
-
-*Long thread (root 2026/10/27/10-46-43): 45 replies so far from 6 participants over 36 days; 1 message that day.*
-
-Patrick Steinhardt's 13-patch v5 series modernizes `git-rerere(1)` in `builtin/rerere.c` to parse subcommands with `OPT_SUBCOMMAND()` like other Git commands, including a documented backwards-incompatible change for `--skip-locked` placement. Earlier, Junio C Hamano accepted breaking the flag placement and reviewed the usage-string and `diff` documentation fixes. Today Patrick Steinhardt noted that `OPT_SUBCOMMAND()` has no interface to explicitly mark a subcommand as optional, and that he would rather not add one to avoid encouraging more use of that pattern.
-
-### worktree: treat a branch being rebased or bisected as checked out
-
-*Long thread (root 2026/10/21/17-33-36): 44 replies so far from 8 participants over 42 days; 2 messages that day.*
-
-Jasper Mayone's v5 series makes `git worktree remove` refuse a worktree mid-operation without `--force`, documents reading `%(worktreepath)` safely, and makes `%(worktreepath)` name the worktree rebasing or bisecting a branch. Earlier, patches 4 and 5 (`%(currentworktree)` and the `git branch` "+" marker change) were dropped after Junio C Hamano objected. Today Phillip Wood clarified he had misunderstood the branch list output -- "* (no branch, rebasing topic)" is the HEAD entry while "+ topic" is the branch entry, so keeping the "+" marker makes sense -- and stated the first three patches look fine.
-
-### doc: move BreakingChanges to a manpage
-
-*Long thread (root 2026/09/28/10-41-24): 25 replies so far from 5 participants over 65 days; 1 message that day.*
-
-Kristoffer Haugsbakk's v2 series moves `Documentation/BreakingChanges.adoc` to a `gitbreaking-changes(7)` manpage for visibility via `git help`, replacing message IDs with lore URLs. Earlier, Junio C Hamano decided to proceed with the manpage approach. Today Patrick Steinhardt stated he remains in favor of including the series, ideally with the Git 2.98 release so users can be pointed to what changes in Git 3.0, and judged v2 good enough to be included.
-
-### test-lib: run EXPENSIVE tests one at a time
-
-*Long thread (root 2026/11/19/07-40-31): 23 replies so far from 5 participants over 13 days; 11 messages that day.*
-
-Kaartic Sivaraam's patch serializes EXPENSIVE tests in the test suite via a PID-holding hard-link lock in `TEST_RESULTS_DIR`, fixing CI hangs where memory-hungry tests like t1007's 5GB filtered hash-object test get OOM-killed alongside new t1600 tests. Earlier, v4 was reviewed and Christian Couder suggested an ownership-check helper and stderr messages. Today Sivaraam posted v5, squashing the test patch into the main one and adding the `remove_expensive_lock_owned_by_` helper, `#`-prefixed stderr lock messages, and a comment acknowledging the owner re-check is not a complete race fix.
-
 ## The day in brief
-Patrick Steinhardt backed including the BreakingChanges manpage series with Git 2.98, and Kaartic Sivaraam posted v5 of the EXPENSIVE-test serialization fix incorporating review feedback. Nicolas Riebesel confirmed a Linux fsmonitor bug where edits in subdirectories of a renamed directory are missed.
+
+Review discussion moved several series forward: the EXPENSIVE-test serialization patch reached v5 with lock-handling hardening, the `git history` worktree-safety patch drew a detailed exchange about its race window, and the tree-walk over-long-name fix settled on a platform-independent `INT32_MAX` limit. The proposed `worktree.sharedFile` mechanism drew skepticism in favor of hooks or documentation, and a Linux fsmonitor bug was confirmed with a reproduction.
 
 ## Notable threads
 
-### fsmonitor (Linux): edits in subdirectories of a renamed directory are missed
-Nicolas Riebesel confirmed on released git 2.56.0 that after `git mv old new`, `git status` reports only the top-level edit while the subdirectory edit is traced under the old path, silently causing later edits to be missing from `git add -A`. He identified the cause in `fsm-listen-linux.c`: after `rename_dir()`, `register_inotify()` recurses into subdirectories and `add_watch()` hits the `EEXIST` early return, leaving watch descriptors mapped to old paths. Setting `core.fsmonitor=false` is the only workaround he knows.
+### worktree: sharing root files with linked worktrees via `worktree.sharedFile`
 
-### history: refuse to rewrite branches used by other worktrees
-Aniket Gupta's v2 patch makes `git history` refuse to rewrite local branches checked out in another worktree, using `branch_checked_out()` so rebasing or bisecting branches count as used. Today Patrick Steinhardt called the checks "somewhat broken" because `head_target` verifies pre-rewrite state rather than pending ref updates; Phillip Wood explained the check must run before rewriting so `git history reword` does not make the user edit a message only to then refuse; and Gupta answered that the early check is deliberate, `rebase_in_progress()` is not obsolete, and he will document the bisect refusal in v3.
+Bhushan Gaikwad's patch proposes a multi-valued `worktree.sharedFile` setting so that `worktree add` creates absolute symbolic links from a new linked worktree to configured root-level files in the primary worktree, for files like `.env` that must stay identical across worktrees. Answering D. Ben Knoble's review questions, Gaikwad conceded that without symlink support v1 fails the whole `worktree add` and removes the new worktree, explained that nested paths were rejected in v1 only to keep it small, and outlined a v2 that would allow nested paths, follow `worktree.useRelativePaths` for link style, and default to copying with an opt-in `worktree.sharedFileMode` of `symlink`. Eric Sunshine said he is similarly negative on the automatic proposal as too specialized for the generic worktree mechanism, though he found Gaikwad's alternative of documenting a post-checkout hook recipe in `git-worktree(1)` reasonable and suggested a sample hook in `.git/hooks/` might be better. Patrick Steinhardt agreed the use case is too niche and a hook is the better solution, questioning whether a hook is needed at all and suggesting a small wrapper script around `git-worktree(1)` could suffice.
 
-### tree-walk: reject tree entries whose name length overflows an int
-Kristofer Karlsson's patch fixes EXPENSIVE t1600 tests failing since 53d5cfc3b8 by changing `len` to `size_t` in `decode_tree_entry()` and rejecting names longer than `INT_MAX`. Today Patrick Steinhardt suggested checking against `INT32_MAX` for identical behavior on all platforms, and Karlsson agreed, saying he will change to `INT32_MAX` for a v2 reroll.
+### `git history` refusing to rewrite branches used by other worktrees
 
-### bundle-uri: do not die on unresolvable relative URIs
-Aniket Gupta's v5 series lets the bundle code report an unresolvable relative URI and lets the clone carry on, dropping the bundle from the list. Today Patrick Steinhardt asked for range-diffs in future submissions, called the `remote_url`/`remoteurl` pair ugly, and flagged inconsistent map handling; Gupta explained the removal came from Junio's v4 review and proposed dropping the bundle in both broken cases in v6.
+The v2 patch makes `git history` refuse to rewrite local branches containing the target commit and checked out in another worktree, matching `git branch -f` and `git rebase --update-refs`, using `branch_checked_out()` so rebases and bisects count as used. Patrick Steinhardt called the checks "somewhat broken" for two reasons: `head_target` validates the pre-rewrite state rather than pending ref updates from `handle_reference_updates()`, so the `--update-refs` case is missed; and even if all were detected, validating before old and new commit IDs are gathered leaves a race where a worktree starts using a branch mid-rewrite. He also asked whether `branch_used_elsewhere()` makes `rebase_in_progress()` obsolete for non-current worktrees. Phillip Wood replied the check must run before rewriting so a reword does not make the user edit a message only to then refuse, and sketched a race-free design using a `$GIT_DIR/history/ref-updates` file, calling the current checks a good first step. Aniket Gupta answered point by point, said v3 will fix the missed `--update-refs` case by checking the same refs that get updated, and acknowledged the race, agreeing the ref-updates-file idea could close it but suggesting it be left for later.
 
-### dir: ignore CRLF-empty and space-only lines in pattern files
-Aniket Gupta's v3 patch skips calling `add_pattern()` when a trimmed line in a pattern file is empty, fixing `git check-ignore foo/` matching a zero-length pattern. Today Patrick Steinhardt said the change "looks obviously good to me" and suggested clarifying `gitignore(5)`; Gupta answered that the cone-mode sparse-checkout effect is more than cosmetic -- one such line prints two warnings and disables cone matching -- and will update the docs in a v4.
+### test-lib: serializing EXPENSIVE tests to avoid CI OOM
+
+*Long thread (root 2026/11/19/07-40-31): 23 replies so far from 5 participants over 13 days; 11 messages that day.*
+
+The series makes `test-lib` run tests marked `EXPENSIVE` one at a time through a lock file in `TEST_RESULTS_DIR`, after CI sanitizer jobs on 16GB runners began hanging in `t1007` when new multi-gigabyte tests in `t1600` ran alongside it. Following Christian Couder's hardening suggestions, Kaartic Sivaraam posted v5, squashing the v4 test patch into the main one, introducing a `remove_expensive_lock_owned_by_()` helper used both when releasing and when reclaiming a stale lock, sending lock messages to stderr as `#` comments, and adding a comment acknowledging the owner re-check narrows but does not fully fix the stale-lock race. Patrick Steinhardt's nits on v4 were resolved in the exchange, including why the owner re-check exists and why the retry path only fires when the lock is absent.
+
+### tree-walk: rejecting tree entry names that overflow an int
+
+Kristofer Karlsson's patch fixes `decode_tree_entry()` in `tree-walk.c` storing a tree entry name length in an `int`, which wraps for the 2^32-2-byte names used by the EXPENSIVE tests in `t1600` and made CI fail with "malformed mode in tree entry" after a size_t change. The fix changes `len` to `size_t` and rejects names longer than `INT_MAX`. Patrick Steinhardt endorsed the change but suggested checking against `INT32_MAX` instead so behavior is identical on all platforms. Karlsson agreed, accepted `INT32_MAX` as a safe limit never larger than `INT_MAX` on any supported platform, and said he will use it in a v2 reroll, while pushing back on documenting the limit since real filesystem limits are far below 2^31.
+
+### worktree: treating a rebased or bisected branch as checked out
+
+*Long thread (root 2026/10/21/17-33-36): 44 replies so far from 8 participants over 42 days; 2 messages that day.*
+
+Jasper Mayone's v5 series makes `git worktree remove` refuse a worktree mid-operation without `--force`, documents reading `%(worktreepath)` safely, and makes `%(worktreepath)` name the worktree rebasing or bisecting a branch; earlier discussion had already dropped patches 4 and 5 (`%(currentworktree)` and the `git branch` "+" marking) after Junio C Hamano objected to the latter. Phillip Wood clarified that he had misunderstood the output format -- `* (no branch, rebasing topic)` is printed with HEAD while `+ topic` is the branch entry, so keeping the "+" makes sense -- and said the first three patches look fine and that keeping those three while dropping 4 and 5 makes sense.
 
 ## In brief
-- Patrick Steinhardt judged the promisor-remote crash fix without a repository good enough, confirming both new tests fail without the changes.
-- Patrick Steinhardt suggested renaming `get_object_count()` to `get_parsed_object_count()` in the fsck connectivity-message patch; Aniket Gupta agreed for v4.
-- Patrick Steinhardt said the v5 "setup: fix hash algorithm detection" patch looks good to him.
-- Patrick Steinhardt objected to making `git history squash` default to commits not in the upstream, calling it too magical, but remains open to good arguments.
-- Patrick Steinhardt and brian m. carlsson both said Toon Claes's patch making `feature.experimental` default to SHA-256 looks good, with Steinhardt noting it should land after the setup-default-hash-algo topic.
-- Patrick Steinhardt reviewed the push shell-quoting patch; Nahid Hasan Sagor agreed to simplify comments and trim the tests in v3.
-- Todd Zullinger suggested the NonStop 2.98.0-rc0 build failure stems from commit 8d3a673147 hard-coding the `.gch` suffix, proposing `.pch` or `NO_PRECOMPILED_HEADER`.
-- Laveesh Bansal posted v4 of the series making `git reflog expire` expire each reflog only once, with a NEEDSWORK comment about worktree prefixes.
-- Alessio Attilio posted v5 of the series making `git status` warn when submodule URLs in `.gitmodules` and `.git/config` diverge.
-- Justin Tobler posted v2 of the series removing global state from `builtin/multi-pack-index.c`, incorporating review feedback on option ordering and documentation. *Long thread (root 2026/11/30/21-54-56): 10 replies so far from 2 participants over 2 days; 11 messages that day.*
-- Xing Xin posted a patch basing `git status`'s "results were cached" remark on the untracked cache rather than `core.fsmonitor`.
-- Alessio Attilio submitted a patch keeping tree entry path lengths as `size_t` in `tree-walk.c` so oversized paths are not truncated.
+
+- Patrick Steinhardt said he remains in favor of including Kristoffer Haugsbakk's series moving `BreakingChanges` to a `gitbreaking-changes(7)` manpage, ideally with the Git 2.98 release, and that v2 is already in good enough shape. *Long thread (root 2026/09/28/10-41-24): 25 replies so far from 5 participants over 65 days; 1 message that day.*
+- Patrick Steinhardt reviewed v5 of the hash-algorithm detection fix in `setup` and said "This version looks good to me".
+- Toon Claes posted a patch teaching `feature.experimental` to default new repositories to SHA-256 alongside the reftable backend, still overridable via `init.defaultObjectFormat`, `GIT_DEFAULT_HASH`, or `--object-format=`; Patrick Steinhardt said it looks good but should land after the default-hash-algo series, and brian m. carlson called the default sensible.
+- Nicolas Riebesel confirmed on git 2.56.0 that with `core.fsmonitor` on Linux, edits in subdirectories of a renamed directory are reported under the old path and missed from `git status`; the root cause is `register_inotify()` hitting the `EEXIST` early return so watch descriptors keep old paths, and `core.fsmonitor=false` is the only workaround.
+- Aniket Gupta posted v3 of the fix ignoring CRLF-empty and space-only lines in pattern files; Patrick Steinhardt judged the code change obviously good and suggested clarifying `gitignore(5)`, and Gupta explained the zero-length pattern makes `git check-ignore foo/` report the directory as ignored and breaks cone-mode sparse-checkout.
+- Patrick Steinhardt reviewed v5 of the bundle-uri series that stops clones from dying on unresolvable relative URIs, asking for range-diffs and flagging an inconsistency in when a bundle entry is dropped; Aniket Gupta explained the v5 map-removal rationale and proposed dropping the bundle in both cases in v6.
+- Patrick Steinhardt approved the v2 fix for the `git ls-remote` crash without a repository when replying to a promisor-remote advertisement, confirming both new tests fail without the changes.
+- Patrick Steinhardt reviewed the fsck patch reporting the real object count in the "Checking connectivity" message, proposing to rename `get_object_count()` to `get_parsed_object_count()`; Aniket Gupta agreed for v4.
+- Justin Tobler posted v2 of the series removing global state from `builtin/multi-pack-index.c`, incorporating review feedback on option parsing, synopsis wording, and option ordering. *Long thread (root 2026/11/30/21-54-56): 10 replies so far from 2 participants over 2 days; 11 messages that day.*
+- Xing Xin submitted a patch basing `git status`'s "results were cached" remark on the untracked cache being used rather than on `core.fsmonitor`, since the untracked cache is what actually caches the enumeration.
