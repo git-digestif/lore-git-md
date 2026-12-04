@@ -1,54 +1,25 @@
 # Git mailing list daily digest for 2026/12/02
 
-## Long threads
-
-### fetch: avoid fetching every branch of a new remote in a shallow repo
-
-*Long thread: 92 replies so far from 7 participants over 75 days; 1 message that day.*
-
-Harald Nordgren's series adds `git remote add --limited-fetch` plus the `remote.<name>.fetchUpstreams` and `remote.<name>.fetchRefmap` settings, so a shallow single-branch clone does not download every branch of a newly added remote. Earlier iterations refined how `--refmap` interacts with command-line refspecs, `--prefetch`, and tag following. Today Junio C Hamano objected to posting v17 before the review of v16 had concluded, saying contributors should respond to reviews and reach agreement before sending a new iteration.
-
-### branch: let --delete-merged find squash merged branches
-
-*Long thread: 80 replies so far from 8 participants over 65 days; 1 message that day.*
-
-The series adds `git branch --delete-integrated <pattern>`, which deletes branches whose changes landed upstream via squash or rebase merges even when their tips are unreachable, and extends `--dry-run` to `-d`/`-D`. Earlier discussion weighed unifying `--delete-merged` and `--delete-integrated`. Today Junio C Hamano argued the two must remain separate classes of requests, "please remove branches that have been merged" versus "please remove branches that do not need to be upstreamed anymore", warning that letting `--delete-merged` remove non-merged branches would make it easier to lose branches.
-
-### worktree: treat a branch being rebased or bisected as checked out
-
-*Long thread: 44 replies so far from 8 participants over 43 days; 1 message that day.*
-
-Jasper Mayone's series makes `git worktree remove` refuse a worktree mid-rebase, bisect, `git am`, cherry-pick, or revert without `--force`, documents reading `%(worktreepath)` safely, and makes `%(worktreepath)` name the worktree rebasing or bisecting a branch. Earlier versions dropped the `%(currentworktree)` and `git branch` marker patches after review. Today he posted v6 containing only the three remaining patches, unchanged from v5.
-
-### packfile: some lifecycle improvements
-
-*Long thread: 29 replies so far from 4 participants over 13 days; 12 messages that day.*
-
-Patrick Steinhardt's series polishes packfile lifecycle handling in `packfile.c`: `packfile_`-prefixed function names, a global `all_packfiles` list making fd limits process-wide, and skipping `do_not_close` packs when closing. Today he agreed to several review points (NULL-safe `packfile_free()`, fixing a `pack_open_fds` underflow when `fstat()` fails, LRU-suffixed names) but retracted his initial lean toward dropping the `do_not_close` bit after finding `git-fast-import` needs it via `use_pack()`, and posted v2 with seven patches.
-
-### history: refuse to rewrite branches used by other worktrees
-
-*Long thread: 22 replies so far from 5 participants over 10 days; 3 messages that day.*
-
-Aniket Gupta's patch makes `git history` refuse to rewrite local branches checked out in another worktree, including branches being rebased or bisected there. Earlier review identified a gap with `rebase --update-refs` in other worktrees and debated race conditions. Today Patrick Steinhardt questioned the `head_target` handling and argued validation at ref-transaction time would be race-free, while Phillip Wood explained why HEAD is special-cased and sketched collecting refs and leaf commits in a first walk.
-
 ## The day in brief
-
-Junio C Hamano pushed back on process and design in two long-running series, objecting to a new iteration sent before review concluded and to merging `--delete-merged` with `--delete-integrated`. Patrick Steinhardt posted v2 of the packfile lifecycle series after retracting his initial lean toward dropping the `do_not_close` bit, and v2 of a reflog-expiration performance series fixing auto-maintenance blocking roughly 800 ms.
+Patrick Steinhardt's reflog-expiration performance series reached v2 with large measured speedups in auto-maintenance, while Wyatt Holden revised the orphaned-commit-check proposal to add a command-line option after review feedback. Alessio Attilio's tree-walk fix for large entry path lengths drew agreement plus follow-up findings about remaining narrowing sites.
 
 ## Notable threads
 
-### Improve performance of reflog expiration
-Patrick Steinhardt posted v2 of a series fixing auto-maintenance blocking roughly 800 ms: the `reflog-expire` auto condition overcounted unreachable entries, and no-op expiration in the reftable backend still wrote new tables. The patches skip those writes and count only entries older than `gc.reflogExpire`.
+### Configurable orphaned commit checks in checkout and switch
+Wyatt Holden's series makes the orphaned commit warning that `git checkout` and `git switch` run when leaving a detached HEAD configurable, motivated by slow checkouts in large mono-repos where `orphaned_commit_warning()` enumerates refs and walks commit history. Today Junio C Hamano noted the overall direction was agreeable but unanswered questions remained. Wyatt Holden answered the cost question: ref enumeration had not been separated from history traversal, stack samples showed loose-ref filesystem operations inside `orphaned_commit_warning()`, and skipping the routine with `--quiet` cut checkout from about 204 seconds to 14. He also reversed his initial plan of configuration plus `git -c`: v2 will add `--[no-]orphaned-commit-warning` to both `checkout` and `switch`, overriding `checkout.orphanedCommitWarning` so the check can be re-enabled per invocation, while `--quiet` keeps its existing behavior. He listed what `--quiet` suppresses beyond the check and proposed keeping the opt-out in this series while exploring a bounded check as a follow-up.
 
-### tree-walk: preserve large entry path lengths
-Alessio Attilio's patch keeps tree entry path lengths as `size_t` through `tree-walk.c` so long paths are not wrapped, fixing t1600 failures exposed after 53d5cfc3b8 stopped truncating tree size. Kristofer Karlsson reviewed it as the better fix over his own rejection-based patch, then corrected the commit message: only the length wrapped, and two more callers still narrow it to int.
+### Reflog expiration performance in the reftable backend and auto-maintenance
+Patrick Steinhardt posted v2 of a four-patch series addressing auto-maintenance blocking for hundreds of milliseconds because the reflog-expire auto condition treated every entry as unreachable and overcounted what would be pruned. The first patch makes the reftable backend skip writing a new table during dry-run expiration, cutting `git reflog expire --all --dry-run` from 414.2 ms to 369.1 ms; the second skips writing and committing a new reftable when expiration results in no changes, cutting `git reflog expire --all` from 736.0 ms to 370.3 ms; the third makes `git maintenance run --auto` evaluate entries only against `gc.reflogExpire`, cutting it from 385.2 ms to 17.9 ms; the fourth fixes a documentation typo in `maintenance.reflog-expire.auto`.
 
-### pack-objects: handle missing objects when excluding promisor objects
-Patrick Steinhardt posted v2 fixing a `BUG()` crash in `git pack-objects --exclude-promisor-objects-best-effort` when walking missing trees of promisor commits in partial clones, skipping missing objects instead of aborting. Junio C Hamano asked whether this duplicates an earlier effort and suggested squashing both into one series.
+### Preserving large tree entry path lengths in tree-walk
+
+Alessio Attilio's patch keeps decoded tree entry path lengths as `size_t` through `tree-walk.c`, `tree-walk.h`, and callers, fixing wrapped lengths exposed after tree buffer sizes became `size_t` in 53d5cfc3b8. Today Kristofer Karlsson reported the patch makes t1600 tests 13-15 pass with `--long` without test changes, suggested parsing `max_tree_entry_len` as `size_t` with `git_parse_size_t()`, and identified two remaining `int` narrowings in `read_tree_at()` in `tree.c` and `emit_path()` in `tree-diff.c`. Karlsson also corrected the failure mechanism: the tests die with "malformed mode in tree entry" before reaching the index because `update_tree_entry()` uses the wrapped length. Attilio Alessio agreed this is the better approach than Karlsson's alternative of rejecting names longer than `INT32_MAX`, posted v2 with the `size_t` parsing, the `builtin/grep.c` narrowing fix, and a note in `gitdatamodel(7)` that names longer than 4096 bytes are not portable, and Karlsson asked that a further version wait for other reviewers.
 
 ## In brief
-- Kristoffer Haugsbakk posted a 12-patch series adding `-Z` for NUL-terminating commit records in the rev-list family, decoupled from diff NUL handling.
-- Daniel Fox posted a patch exporting `GIT_WORK_TREE` to the `git repack` child of `git clone --dissociate` so the fsmonitor daemon watches the new work tree.
-- Aniket Gupta posted v6 of the bundle-uri series so an unresolvable relative URI or missing `uri` value drops the bundle instead of killing the clone. *Long thread: 20 replies so far from 4 participants over 28 days; 2 messages that day.*
-- Tanga Joris posted a patch making `git apply` reject a trailing `diff --git` line at the end of the input.
+- Kristoffer Haugsbakk posted a 12-patch series adding `-Z` to NUL-terminate commit records in the `git-rev-list` family, decoupled from diff NUL handling, with `git diff-tree --stdin` flushing after each diff.
+- Patrick Steinhardt and Phillip Wood debated where `git history` should validate branches used by other worktrees: pre-flight checks versus validation when the ref transaction is prepared. *Long thread: 22 replies so far from 5 participants over 10 days; 3 messages that day.*
+- Patrick Steinhardt posted v2 fixing `git pack-objects --exclude-promisor-objects-best-effort` to skip missing objects instead of hitting a `BUG()`; Junio C Hamano asked whether it duplicates another effort.
+- Aniket Gupta posted v6 of the bundle-uri series so a clone reports an unresolvable relative URI and drops the bundle instead of dying. *Long thread: 20 replies so far from 4 participants over 28 days; 2 messages that day.*
+- Tanga Joris fixed `find_header()` in `apply.c` so a `"diff --git"` line at the end of the input is rejected rather than skipped.
+- Daniel Fox exports `GIT_WORK_TREE` to the `git repack` child of `git clone --dissociate` so the fsmonitor daemon watches the new work tree.
+- Dimitry Andric reported the git-svn "Duplicate specification" warning on Debian and Ubuntu and proposed changing `'id|i=s'` to `'id=s'`.
