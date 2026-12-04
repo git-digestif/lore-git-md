@@ -1,69 +1,40 @@
 # Git mailing list daily digest for 2026/11/26
 
-## Long threads
-
-### fetch: `--refmap` and limited-fetch for shallow clones
-
-*Long thread (root 2026/09/19/14-47-26): 90 replies so far from 7 participants over 69 days; 2 messages that day.*
-
-Harald Nordgren's series lets a remote fetch only the branches that local branches track, via `remote.<name>.fetchUpstreams`, `remote.<name>.fetchRefmap`, and `git remote add --limited-fetch`, which becomes the default in shallow repositories. Today Junio C Hamano reviewed v16 patches 2/7 and 3/7 and raised several corner cases: calling `filter_prefetch_refspec()` on `effective_refmap` in 3/7 would break `--refmap=` and `remote.<name>.fetchRefmap =` used with `--prefetch`; 3/7 does not check `effective_refmap->nr`, so with no refmap configured it still copies and frees every unmapped ref; the autotags handling in 3/7 probably shares 2/7's issue; and `if (orefs)` in 2/7 is not enough to tell whether anything was mapped for storage, because `get_fetch_map()` appends entries with `peer_ref == NULL` when a refmap item has no destination, and such destinationless items (like `--refmap=refs/heads/main:`) trigger tag following without storing any ref. He requested tests covering these cases.
-
-### notes: passing the repository through `notes.[ch]`
-
-*Long thread (root 2026/10/31/10-45-26): 43 replies so far from 5 participants over 27 days; 8 messages that day.*
-
-Okhuomon Ajayi's preparatory series stores the repository in `struct notes_tree` and uses it in `notes.[c,h]` and its direct callers, leaving display-notes globals and the notes-cache functions for future series. Today he posted v6 0/6: the reading patch's log message was rewritten to give the wider picture first (the `.repo` member, the NULL-tree contract, entry points versus leaf helpers, with `copy_note()` as the exception), the helper patch's message now calls `init_notes()` at that step, and the `KEY_INDEX` and `SUBTREE_SHA1_PREFIXCMP` macros are listed under what is left because they still derive their byte offset from `the_hash_algo`; patches 2, 4, 5 and 6 are unchanged from v5.
-
-### Coverity overflow fixes in wrapper and date code
-
-*Long thread (root 2026/10/14/06-09-26): 27 replies so far from 7 participants over 44 days; 2 messages that day.*
-
-Johannes Schindelin's five-patch series addresses Coverity-reported overflows, notably changing `write_in_full()` to return an `int` status instead of `ssize_t` and adding `read_in_full_or_error()`. Today Phillip Wood confirmed that the status-returning `write_in_full()` is a much nicer API and that this round fixes all the caller issues he had found. Aniket Gupta separately reported that `approxidate` results before 1970 wrap around because `update_tm()` returns a negative `time_t` that `approxidate_str()` casts to `timestamp_t`; he noted this is not caused by the current series and proposed returning 0 when the result is negative.
-
-### packfile lifecycle improvements
-
-*Long thread (root 2026/11/20/12-02-27): 18 replies so far from 4 participants over 7 days; 11 messages that day.*
-
-Patrick Steinhardt's six-patch series renames packfile lifecycle functions to `packfile_` prefixes, adds `packfile_free()`, and enforces `pack_max_fds`/`core.packedGitLimit` via a global `all_packfiles` list so the limits are truly process-wide. Today Toon Claes raised nits (a "relict" typo, the confusing `all_packfiles` name, and suggested `close_one_lru_pack()`-style names), clarified that `use_pack()` honors the `do_not_close` bit, and suggested splitting `fstat()` into a separate `if{}` after Junio C Hamano flagged a `pack_open_fds` accounting mismatch when `fstat()` fails after `git_open()` succeeds. Junio argued the `do_not_close` bit could be removed since its only setter, git-fast-import, manages its own packfiles, and agreed public `TYPE_free()` helpers should be NULL-safe like `free(NULL)`.
-
-### SHA-1/SHA-256 interoperability: pack index v3
-
-*Long thread (root 2026/10/23/07-25-45): 12 replies so far from 5 participants over 35 days; 9 messages that day.*
-
-This 13-patch series adds reading and writing of pack index v3, which stores object IDs in both the main and compatibility hash algorithms so packed objects can be mapped between algorithms. Today Kaartic Sivaraam reviewed patches 1-5, questioning a new NULL check, the `odb.h` include of `loose.h`, per-directory map reloading, and the `-1` error returns of the new vtable callbacks. Junio C Hamano reviewed 07/13, warning that the compat conversion in `unpack_entry_data()` and `resolve_delta()` runs even when `opts.version < 3`, which could regress ordinary v2 indexing in a compat repository, and that `append_obj_to_pack()` populates only `obj->idx.oid`, not `.compat_oid`. brian m. carlson explained that index v2 cannot be used in a repository with compatibility object IDs and that a later patch forces v3 when a compatibility algorithm is in use.
-
 ## The day in brief
 
-Junio C Hamano queued the graph octopus-merge fix for `next`, said he would queue the `GIT_COMMENT_STRING` patch, and would replace the remote-curl `--no-thin` patch marking it ready unless objections arose. Review continued on fetch `--refmap`, packfile lifecycle, and pack index v3, with corner cases and regressions raised.
+Junio C Hamano queued two fixes and marked them ready for `next`: a revision-graph fix for left-skewed merges and a remote-curl fix honoring `--no-thin` on push. The pack index v3 interoperability series drew detailed patch-by-patch review, and a fix for the shared index under `index.skipHash` prompted a design question about which setting should yield.
 
 ## Notable threads
 
-### graph: do not fuse merge parents with the column to their left
-This patch fixes `graph_insert_into_new_columns()` so that in a left-skewed merge with three or more parents, the second parent's edge is not swallowed by the shortcut meant for existing non-parent columns; the fix only takes the shortcut when `idx < 0`. Junio C Hamano confirmed the guard against both callers, suggested rephrasing the commit message, decided to queue the patch, and marked the topic ready for `next`.
+### graph: do not fuse left-skewed merge parents with the column to their left
 
-### var: add `GIT_COMMENT_STRING`
-Phillip Wood's v2 adds `GIT_COMMENT_STRING` to `git var` so scripts can query the comment string set by `core.commentString` or `core.commentChar` without parsing config themselves, with cross-references added to the relevant documentation. Junio C Hamano reviewed v2, suggested small documentation tweaks, and said "Looking very good. Will queue."
+The revision graph code loses the edge to a merge's second parent when the merge is skewed left and that parent sits in the adjacent column; with four or more parents the remaining parents shift a slot too far left, leaving a `-1` entry in `graph->mapping[]` and reading before `graph->new_columns[0]` in `graph_draw_octopus_merge()`. The fix restricts the shortcut in `graph_insert_into_new_columns()` to existing non-parent columns (`idx < 0`). Junio C Hamano noted the diagram makes the breakage easier to follow than in v1, asked whether the bug only affects merges with at least three parents (a two-parent left-skewed merge sets `.edges_added` to 0 and skips the shortcut), suggested rephrasing the guard as "existing columns passing past the merge (`idx < 0`)", confirmed from the two callers in `graph_update_columns()` that `idx < 0` is the correct guard, and decided to queue the patch and mark the topic ready for `next`.
 
-### remote-curl: honor `--no-thin` when pushing
-Julian Maurin's v2 forwards the `thin` option to transport helpers and teaches remote-curl to honor it, so `git push --no-thin` to a smart HTTP remote no longer sends a thin pack -- which matters for shallow, treeless partial clones where a thin push lazily fetches every advertised tip's missing tree. Junio C Hamano explained the `--objects-edge-aggressive` mechanism behind the problem and said he will replace the patch and mark the topic ready for `next` unless somebody objects.
+### var: add GIT_COMMENT_STRING
 
-### promisor-remote: fix crash without a repository
-Christian Couder's v2 two-patch series fixes a crash when `git ls-remote` runs outside a repository and tries to reply to a server's promisor-remote advertisement: patch 1/2 adds a `struct repository *repo` parameter to `promisor_remote_reply()`, and patch 2/2 returns early without accepting anything when the repository is NULL or has a NULL `gitdir`, with tests for both crash cases.
+Since `core.commentString` was added, scripts have had to combine `core.commentChar` and `core.commentString` themselves to learn the comment string used in template commit messages; this adds `GIT_COMMENT_STRING` to `git var` for that purpose. Phillip Wood posted v2, fixing commit-message typos and adding cross-references between the `git var` documentation and `core.commentString`, using Kristoffer Haugsbakk's earlier suggested wording. Junio C Hamano suggested a `sed` tweak to the example and dropping outer quotes around `git var` in backticks, confirmed the `comment_string()` read function and the test look good, and concluded "Looking very good. Will queue." Kristoffer Haugsbakk said the patch looks good and had nothing to add.
 
-### read-cache: hash the shared index even with `index.skipHash`
-Xing Xin's patch forces hash computation for the shared index of a split index even when `index.skipHash` is set, because since that option was added the shared index could be written as `sharedindex.<null OID>`, losing its entries on re-read and hitting a `BUG()` with fsmonitor. Junio C Hamano questioned whether forcing the hash against the user's `index.skipHash` setting is the right direction, noting splitIndex implies a large base index that benefits most from skipHash, and asked for a pros-and-cons comparison against disabling splitIndex when both are enabled.
+### remote-curl: honor --no-thin when pushing
+
+`git push --no-thin` to a smart HTTP remote still sends a thin pack because `transport-helper.c` does not forward the `thin` option and remote-curl always runs send-pack with `--thin`; pushing from a shallow, treeless partial clone (`--filter=tree:0`) then lazily fetches every advertised tip's missing tree from the promisor. The series forwards `thin` to helpers and teaches remote-curl to honor it, with helpers that do not know the option answering "unsupported". Julian Maurin posted v2, whose only changes are the commit message -- adding the shallow-clone use case -- and a `Helped-by` trailer. Junio C Hamano explained that in `builtin/pack-objects.c` a thin pack in a shallow repository passes `--objects-edge-aggressive` to the internal rev-list walk, visiting boundary trees, while dropping `--thin` switches to `--objects` and avoids the lazy promisor fetches; he said he will replace the topic and mark it ready for `next` unless somebody objects.
+
+### SHA-1/SHA-256 interoperability, part 3: pack index v3
+
+*Long thread (root 2026/10/23/07-25-45): 12 replies so far from 5 participants over 35 days; 9 messages that day.*
+
+This 13-patch series adds support for reading and writing pack index v3, which stores object IDs in both the main and the compatibility hash algorithm so packed objects can be mapped between algorithms. Kaartic Sivaraam reviewed patches 01-05, finding the new `repo` derivation fine but questioning the `dir->loose` non-NULL check, and raising issues in patch 04: `odb.h` including `loose.h` for `OBJ_MAP_WRITE`, an unnecessary include in `odb/source-files.c`, per-directory map reloading that could double-reload, `static inline` on vtable-only callbacks, the packed source's write callback returning -1, and `int flags` where enum types belong. Junio C Hamano reviewed patch 07/13, warning that computing compat OIDs even when `opts.version < 3` would regress v2 indexing, noting a missing space after a comma, that `append_obj_to_pack()` does not populate `.compat_oid`, and that `create_object_entry()` in pack-objects unconditionally looks up compat OIDs and dies. brian m. carlson answered that index v1/v2 cannot be used in a repository with compatibility object IDs because the mapping would be lost, and a later patch will force v3 when a compatibility algorithm is in use; Junio acknowledged the clarification makes sense.
+
+### read-cache: hash the shared index even with index.skipHash
+
+The shared index of a split index is named after its trailing hash, which the split index records in its "link" extension; since `index.skipHash` was added, `do_write_index()` skips that hash for the shared index too, so with both `index.skipHash` and `core.splitIndex` set the shared index is written as `sharedindex.<null OID>`, entries are lost on re-read, and fsmonitor hits a `BUG()` in `fsmonitor.c`. Xing Xin posted a patch adding a `skip_hash` parameter to `do_write_index()` so `write_shared_index()` always computes the hash, with tests and removal of `GIT_TEST_SPLIT_INDEX` workarounds. Junio C Hamano questioned whether forcing the base index to be hashed against the user's `skipHash` preference is the better direction, noting split-index repositories would benefit most from `skipHash` on the large base index, and suggested instead disabling `splitIndex` when both are enabled, asking for the pros and cons of each approach.
 
 ## In brief
-- Dominik Maier's v2 makes `repo_config_copy_or_rename_section_in_file()` track backslash-continued values like `git_parse_source()`, fixing corruption when removing, renaming, or copying a section whose value spans lines; Junio C Hamano and Chris Torek reviewed the parsing details.
-- Christian Couder discussed `--filter-to-loose` for `git repack`, raising a data-loss concern when the destination is the repository's own objects directory combined with `-d`, and proposed separating how filtered-out objects are handled from where they are written.
-- Harald Nordgren's patch shell-quotes values in `git config`'s suggested `set` command so it is safe to paste; Ben Knoble, Phillip Wood, and Junio C Hamano discussed centralizing quoting in `sq_quote_buf_pretty()` and shell-specific output.
-- erik88 agreed to guard `use_editor = 0` with `if (!edit_message)` in the `--fixup` series so that plain `--fixup` with `-c` keeps `-c`'s edit semantics instead of silently behaving like `-C`.
-- Bhushan Gaikwad proposed a multi-valued `worktree.sharedFile` setting that makes `worktree add` symlink configured root files from the primary worktree into linked worktrees.
-- Hamdan Khubaib posted an RFC for a native `git task` primitive (`git task start`/`git task done`) that groups commits into named units via a trailer ID, offering to build a prototype.
-- Aniket Gupta posted v5 of the bundle-uri series, which now drops a bundle whose relative URI cannot be resolved instead of dying, so a server-advertised list still uses the bundles before the bad entry.
-- Nahid Hasan's patch shell-quotes remote, branch, and ref names in suggested `git push` commands; Junio C Hamano pointed out a missed hint in the detached-HEAD message and a partially quoted `HEAD:upstream` form.
-- Junio C Hamano reviewed Harald Nordgren's series rejecting invalid branch names in `remote add -t`, `set-branches`, and `add -m` before any configuration is written, approving the validation approach in each patch.
-- **Blame slab leak**: Onur Gündüz fixed the suspects slab leak in cleanup_scoreboard() in blame.c with a LeakSanitizer regression test.
 
-- Onur Gündüz fixed `debug_ref_iterator_release()` in `refs/debug.c` to call `ref_iterator_free()` on the wrapped iterator instead of its vtable release callback directly.
-- Onur Gündüz fixed `debug_release()` in `refs/debug.c` to release the wrapped ref store via `ref_store_release()` and free it, instead of leaking the store, its gitdir, and the copied descriptor.
+- Junio C Hamano reviewed v16 of Harald Nordgren's fetch series for shallow repos: he asked whether filtering `effective_refmap` breaks `--refmap=` with `--prefetch`, and argued `if (orefs)` is insufficient to decide tag following because destinationless refmap entries have `peer_ref == NULL`, requesting tests. *Long thread (root 2026/09/19/14-47-26): 90 replies so far from 7 participants over 69 days; 2 messages that day.*
+- Okhuomon Ajayi posted v6 of the notes series passing the repository through `notes.[ch]`, rewriting the reading patch's log message and listing the `KEY_INDEX` and `SUBTREE_SHA1_PREFIXCMP` macros as remaining work. *Long thread (root 2026/10/31/10-45-26): 43 replies so far from 5 participants over 27 days; 8 messages that day.*
+- Junio C Hamano confirmed Dominik Maier's v2 config fix keeping `repo_config_copy_or_rename_section_in_file()` in sync with `git_parse_source()`'s backslash-continuation handling fixes a real corruption bug; Chris Torek added notes on quoted multi-line values.
+- Christian Couder posted v2 fixing the `git ls-remote` crash outside a repository when replying to a promisor-remote advertisement, adding a `repo` parameter to `promisor_remote_reply()` and returning early when there is no repository.
+- Aniket Gupta posted v5 of the bundle-uri series: `relative_url_gently()` reports instead of dying, the failure message names the original URL, and unresolvable bundles are dropped from the list.
+- Junio C Hamano reviewed Harald Nordgren's series rejecting invalid branch names in `remote add -t`, `set-branches`, and `add -m` before any config is written, approving the validation approach on all three patches.
+- Toon Claes and Junio C Hamano discussed Patrick Steinhardt's packfile lifecycle series, including a `pack_open_fds` accounting mismatch when `fstat()` fails and whether to retire the `do_not_close` bit. *Long thread (root 2026/11/20/12-02-27): 18 replies so far from 4 participants over 7 days; 11 messages that day.*
+- Phillip Wood called Johannes Schindelin's `write_in_full()` status-return change "a much nicer api"; Aniket Gupta separately reported `approxidate_str()` wrapping for pre-1970 dates. *Long thread (root 2026/10/14/06-09-26): 27 replies so far from 7 participants over 44 days; 2 messages that day.*
