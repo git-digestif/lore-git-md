@@ -1,125 +1,95 @@
-## Long threads
-
-### fetch: limited-fetch and --refmap semantics for shallow clones
-
-*Long thread: 90 replies so far from 7 participants over 69 days.*
-
-Harald Nordgren's series adds `git remote add --limited-fetch` with `remote.<name>.fetchUpstreams` and `remote.<name>.fetchRefmap` so shallow single-branch clones fetch only tracked branches rather than every branch of a new remote. The series reached v16 during the week, with tags now followed when refspec-less fetches store refs through `--refmap` or `fetchRefmap`, and `--prune` no longer pruning under configured destinations. Junio C Hamano reviewed patches 2/7 and 3/7, flagging that `filter_prefetch_refspec()` on the effective refmap would break `--refmap=` with `--prefetch`, that 3/7 skips a check on the effective refmap, and that a refmap entry with no destination triggers tag following without storing a ref; he requested tests for these cases.
-
-### branch: --delete-integrated for squash- and rebase-merged branches
-
-*Long thread: 75 replies so far from 7 participants over 58 days.*
-
-Harald Nordgren's series adds `git branch --delete-integrated <pattern>` to delete branches whose changes landed upstream via squash or rebase merges, naming the upstream commit containing all changes. The series reached v11, extending `--dry-run` to `-d`/`-D` and making `--dry-run` with non-deleting operations name that operation in its error. Discussion turned to extending `--dry-run` to branch create and rename; Harald Nordgren agreed with Junio C Hamano that this topic is the wrong place, and planned to add dry-run to remaining operations afterward.
-
-### notes: passing the repository through notes.[ch]
-
-*Long thread: 47 replies so far from 5 participants over 28 days.*
-
-Okhuomon Ajayi's preparatory series makes `notes.[ch]` use the repository stored in `struct notes_tree` instead of `the_repository`, adding a `notes_tree_or_default()` helper and passing the repository to ref glob helpers and combine_notes callbacks. The series reached v7 with commit-message fixes after Christian Couder's review, while display-notes globals and `notes-cache.c` remain for future series.
-
-### utf8: bounds-related fixes and a doc fix
-
-*Long thread: 38 replies so far from 3 participants over 10 days.*
-
-Dirk Gouders's series fixes `utf8_strnwidth()` in `utf8.c` disregarding its `len` argument and adds counted variants of `display_mode_esc_sequence_len()` that never read past a buffer end. The series reached v6, which Junio C Hamano reviewed and said all looks good.
-
-### http: exponential backoff, configurable retry status codes, post_rpc() retries
-
-*Long thread: 35 replies so far from 4 participants over 26 days.*
-
-Ravi Mistry's series closes gaps in HTTP 429 retry support: fixing an off-by-one retry count, adding exponential backoff, configurable `http.retryStatusCodes`, `post_rpc()` retries for read-only services, and a 10-second default `http.retryAfter`. The series reached v5, which Junio C Hamano said he would mark ready for `next` barring objections.
-
-### Coverity-reported overflow fixes across archive, http, and date code
-
-*Long thread: 27 replies so far from 7 participants over 44 days.*
-
-Johannes Schindelin's five-patch series fixes Coverity-reported overflows, including a zero-length guard in archive-tar, `size_t` for byte positions in http, `write_in_full()` returning int status, a new `read_in_full_or_error()`, and `approxidate()` rejecting quantities above `INT_MAX`. The series reached v3; Phillip Wood called the status-return API "a much nicer api" and confirmed the round fixes all caller issues he had found.
-
-### read-cache: do not trust a size change when conversion is active
-
-*Long thread: 23 replies so far from 7 participants over 323 days.*
-
-This long-running topic changes `ie_modified()` so the shortcut "different on-disk size means different content" is not applied to regular files when line-ending conversion or input filters are active. Torsten Bögershausen posted v7 squashing earlier work, but after Junio C Hamano objected that it removed the shortcut unconditionally for symlinks, Torsten withdrew v7 and agreed to keep only Curtis Allen Smith's original commit, which Junio confirmed is the best way forward.
-
-### packfile lifecycle improvements
-
-*Long thread: 18 replies so far from 4 participants over 7 days.*
-
-Patrick Steinhardt's six-patch series renames packfile lifecycle functions to `packfile_` prefixes, adds `packfile_free()`, and enforces fd limits through a global `all_packfiles` list. Toon Claes suggested LRU-explicit names for `unuse_one_window()` and `close_one_pack()`, and proposed splitting `fstat()` into a separate check; Junio C Hamano argued the `do_not_close` bit could be removed and that public `*_free()` helpers should be NULL-safe.
-
 ## The period in brief
 
-The week of 2026/11/23 through 2026/11/29 saw heavy traffic across seven active days, with several long-running series reaching new revisions and Junio C Hamano queuing multiple topics for `next`. Readers should not miss the limited-fetch work for shallow clones, the `--delete-integrated` branch deletion feature, and the read-cache fix for size-change shortcuts under line-ending conversion.
+The week of 2026/11/23 through 2026/11/29 saw steady, review-heavy traffic across seven active days, with several long-running series reaching new revisions and a few topics marked ready for `next`. Readers should not miss the HTTP retry and backoff series, which Junio C Hamano marked ready for `next`; Harald Nordgren's v16 of the limited-fetch work for shallow clones; and the resolution of the read-cache size-change debate, which ended with only Curtis Allen Smith's original commit kept.
 
 ## Key developments
 
-### history: refuse to rewrite branches used by other worktrees
+### HTTP retry and backoff series ready for `next`
+*Long thread: 35 replies so far from 4 participants over 26 days.*
 
-Aniket Gupta's series makes `git history` refuse to rewrite local branches checked out in other worktrees, matching `git branch -f` behavior. Phillip Wood reviewed it as useful, Junio C Hamano identified a bare-repository hole, and v2 now checks the current worktree's branch against other worktrees using revision-walk decorations. By week's end Junio called the v2 patch solid with tests covering worktree, bare repository, rebase, bisect, and `--dry-run` cases.
+Ravi Mistry posted v5 of the five-patch HTTP transport series closing gaps in the earlier 429 retry support: fixing an off-by-one retry count, adding exponential backoff when Retry-After is absent, retrying transient 5xx errors and read-only POSTs, and clearing slot results before each request in `post_rpc()`. Junio C Hamano reviewed the v5 cover letter, accepted the handling of 401/404, and said he will mark the topic ready for `next` unless objections arise.
 
-### graph: do not fuse merge parents with the column to their left
+### Limited fetch for shallow clones reaches v16
+*Long thread: 90 replies so far from 7 participants over 69 days.*
 
-Dominik Maier's fix for `git log --graph` stops left-skewed merges with three or more parents from losing the second parent's edge by adding an `idx < 0` condition in `graph_insert_into_new_columns()`. Junio C Hamano confirmed the guard, suggested rephrasing the commit message, and queued the patch, marking the topic ready for `next`.
+Harald Nordgren's v16 series changes `git remote add` and fetch refspec handling so a shallow single-branch clone does not download every branch of a newly added remote, using `remote.<name>.fetchUpstreams`, `remote.<name>.fetchRefmap`, and `--limited-fetch`. The revision adjusts tag following to run when a refspec-less fetch stores refs through `--refmap` or `fetchRefmap`, rejects `--refmap` without command-line refspecs when the remote has nothing configured, and stops `--prune` from pruning under destinations in `remote.<name>.fetch`. Junio C Hamano reviewed patches 2/7 and 3/7, asking whether `filter_prefetch_refspec()` breaks `--refmap=` combinations and requesting tests for destinationless refmap entries.
 
-### var: add GIT_COMMENT_STRING
+### `git history` learns to respect other worktrees
 
-Phillip Wood's patch adds `GIT_COMMENT_STRING` to `git var` so scripts can query the comment string from `core.commentString` or `core.commentChar`. After v2 added documentation cross-references and v3 was posted, Junio C Hamano said "Looking good" and earlier "Will queue."
+Aniket Gupta posted v2 of the patch making `git history` refuse to rewrite local branches checked out in another worktree, including during rebase or bisect, fixing the bare-repository bug identified earlier where the current-worktree skip let `git history drop` move a branch and desynchronize another worktree. The v2 uses revision-walk decorations and checks other worktrees for the current HEAD target. Junio C Hamano reviewed the v2 in detail, called the bare-repository handling neat, and judged the tests in `t/t3450-history.sh` solid.
 
-### remote-curl: honor --no-thin when pushing
+### Split index shared index always hashed
 
-Julian Maurin's patch forwards the `thin` option to transport helpers so `git push --no-thin` to smart HTTP remotes no longer sends thin packs, avoiding lazy promisor fetches from shallow treeless partial clones. Junio C Hamano said he will replace the patch and mark the topic ready for `next`.
+blanet posted v2 ensuring the shared index is always hashed even when `index.skipHash` is set, fixing a bug where both settings together wrote `sharedindex.<null OID>`, causing `git status` to report moved entries as deleted and untracked and fsmonitor to hit a `BUG()`. The patch makes `do_write_index()` take a `skip_hash` parameter while `write_shared_index()` always passes 0, documents the behavior under `index.skipHash`, and adds a test in `t/t1700-split-index.sh`. Junio C Hamano reviewed the commit message as clearly explaining the failure mode and raised an open question about concurrent-update detection.
 
-### read-cache: hash the shared index even with index.skipHash
+### Read-cache stops trusting size changes under conversion
+*Long thread: 23 replies so far from 7 participants over 323 days.*
 
-Xing Xin's patch fixes a bug where `index.skipHash` and `core.splitIndex` together caused the shared index to be written as `sharedindex.<null OID>`, losing entries on re-read. With benchmarks showing index writes of 0.3-0.9ms versus 15-18ms, Junio C Hamano endorsed always hashing the shared index. blanet posted v2 changing `do_write_index()` to take a `skip_hash` parameter, and Junio asked whether concurrent-update detection still works with both features active.
+This topic changes `ie_modified()` so a changed file size is no longer proof of changed content for regular files when line-ending conversion or input filters are active, preventing `git status` and friends from reporting CRLF-only rewrites as modified. After Torsten Bögershausen posted a squashed v7, Junio C Hamano argued it carried forward regressions from v6 2/2; Torsten then withdrew v7 in favor of keeping only Curtis Allen Smith's original commit ad71f84572aa21e58abcc089c9794ad2034abe80, which Junio agreed is the best way forward.
 
-### test-lib: run EXPENSIVE tests one at a time
+### SHA-1/SHA-256 pack index v3 under review
+*Long thread: 12 replies so far from 5 participants over 35 days.*
 
-Kaartic Sivaraam's change serializes EXPENSIVE tests using a hard-link lock recording the owner's PID, fixing races and deadlocks from the earlier mkdir-based approach. The series reached v4 with new `t0000` subtests; Junio C Hamano called the hard-link scheme "Very nice" and the implementation "Very nicely done."
+This 13-patch series adds pack index v3 support, storing object IDs in both main and compatibility hash algorithms so packed objects can be mapped between SHA-1 and SHA-256. Kaartic Sivaraam reviewed patches 01/13 through 05/13, raising issues with includes, double-reload risks, and dead code; Junio C Hamano reviewed 07/13, warning that computing compat OIDs for v2 would regress indexing. brian m. carlsson clarified that v1/v2 cannot be used with compatibility object IDs and that a later patch will force v3 when a compatibility algorithm is in use.
 
-### status: report when submodule URLs are out of sync
+### `^/` server-root-relative submodule URLs proposed
 
-Alessio Attilio's series makes `git status` warn when a submodule's URL in `.gitmodules` differs from the cached `submodule.<name>.url`, suggesting `git submodule sync`. The series reached v4, split into three patches with the warning suppressed only by `--ignore-submodules=all`; Junio C Hamano called the iteration "a very pleasant read" while flagging sparse-index and worktree-path concerns.
-
-### commit: allow -m/-F/-c/-C for all --fixup variants
-
-Erik Cervin-Edin's series makes all four message sources work consistently with plain `--fixup`, `--fixup=amend:`, and `--fixup=reword:`. The series reached v5; Junio C Hamano gave "Looking good" on the refactor, agreed that keeping the editor on for `--fixup` with `-c` is desirable, and asked whether the combination needs a new test in `t7500`.
-
-### submodule: support worktree-specific configuration
-
-Yoichi NAKAYAMA's series makes submodule settings worktree-specific when `extensions.worktreeConfig` is enabled. Junio C Hamano identified a symlink asymmetry in `submodule_git_dir_matches_current_worktree()` and suggested `strbuf_realpath_forgiving()`, and questioned the wording of `submodule_mismatch_warning`.
-
-### bundle-uri: do not die on unresolvable relative URIs
-
-Aniket Gupta's series adds `relative_url_gently()` so bundle list entries with unresolvable relative URIs are reported and skipped instead of killing the clone. Derrick Stolee said the version looks good, and v5 drops the bundle from the list when its URI cannot be resolved.
-
-### filter-branch and cvsexportcommit security fixes
-
-Dominik Maier's patches make `git filter-branch --state-branch` require hex-only keys and values to prevent writing outside the temp map directory, and convert `system("git ...")` calls in `git-cvsexportcommit.perl` to list-form to avoid shell metacharacter injection. Junio C Hamano gave both "Looks good. Thanks."
+Stanislav Aleksandrov's RFC proposes resolving submodule URLs starting with `^/` against the superproject remote's server root, so a forked superproject at a different path depth keeps working. D. Ben Knoble reviewed, asking about later local-path support and documentation restructuring; Junio C Hamano objected to calling `^/` an "absolute path" for scp-style URLs, proposing "paths relative to the server-root", and identified a parsing flaw in `skip_bracketed_host()` that corrupts URLs like `host:dir/@[x]:y/repo.git`.
 
 ## In brief
 
-- **setup: fix hash algorithm detection** -- brian m. carlsson posted v4 restructuring `repository_format_configure()` so a command-line hash wins; Junio C Hamano said the changes look good but flagged a pointless check and a test-script failure.
-- **submodule: linked worktrees in recursive checkout** -- Adrian Ratiu posted v2 replacing a `BUG()` with an error and centralizing advice.
-- **cherry-pick onto unborn branch** -- Phillip Wood reviewed Wonseok Oh's fix clearing the saved HEAD OID as a good immediate fix.
-- **fast-import EOF handling** -- Wonseok Oh posted v2 making fast-import die on EOF after an inline `M` command.
-- **repack --filter-to-loose** -- Adithya Chakilam posted v2 adding the option to write filtered objects as loose; Junio C Hamano flagged reachability and data-loss risks.
-- **pack-objects missing promisor objects** -- Alessio Attilio posted v5 and Sami Jawhar confirmed the BUG reproduces on v2.56.1 and master but is resolved by the patch.
-- **submodule update --jobs validation** -- Jacob Keller reviewed a patch validating the option like `submodule.fetchJobs`.
-- **sequencer null OID for unborn branches** -- Wonseok Oh posted v2 saving the null OID; both patches judged looking good.
-- **corrupt diff headers** -- Tanga Joris posted v4 rejecting corrupt `diff --git` headers in `git apply`.
-- **convert buffer size_t** -- Toon Claes verified v3 using `size_t` for convert buffer sizes.
-- **ls-remote outside repo crash** -- Christian Couder posted v2 fixing a crash when the server advertises promisor remotes.
-- **branch validation** -- Junio C Hamano approved `add -t` and `set-branches` but flagged a nit in `add -m`.
-- **command-list.txt sync** -- Tuomas Ahola's series keeps the file in sync with guides; v5 will pass guides as command-line parameters.
-- **shell-quoting push commands** -- Nahid Hasan posted v2 shell-quoting branch and remote names in suggested `git push` commands.
-- **sq_quote_buf_pretty** -- Phillip Wood's RFC drew a report that the proposed code drops a leading `~`.
-- **submodule worktree-config fixes** -- Yoichi NAKAYAMA confirmed the `is_submodule_active()` name-vs-path bug and duplicate gitdir entry fixes.
-- **dir: ignore CRLF-empty lines** -- Aniket Gupta posted v2 skipping `add_pattern()` for trimmed-empty lines in pattern files.
-- **fsck object count** -- Aniket Gupta posted v2 reporting the actual object count in verbose connectivity messages.
-- **worktree add performance** -- Maik Riechert changed `add_worktree()` to use `get_worktrees_without_reading_head()`, cutting times from 11-19ms to 6-8ms.
-- **export-subst attribute** -- René Scharfe moved the per-path value out of `struct archiver_args`; Junio C Hamano agreed the old name was misleading.
-- **submodule deinit regexp** -- Yoichi NAKAYAMA submitted fixes for names with regexp metacharacters and rejecting "." as a submodule name.
-- **config set command safety** -- Phillip Wood reviewed v2 making the suggested 'set' command safe to paste.
-- **.gitignore documentation** -- Matt Hunter proposed a condensed rewrite of the bracketed-character-class bullet.
+- **Hash algorithm detection**: brian m. carlsson posted v5 of "setup: fix hash algorithm detection", removing an extra check and fixing subshell test bugs; Junio C Hamano offered to squash in a fix-up.
+
+- **repack ".keep" race**: qeesung posted v5 of the three-patch series preventing `git repack -d` from losing objects when a `.keep` appears mid-run, using `--ignore-pack-keep-from=<file>`.
+
+- **filter-branch state-branch map**: A patch validating hex OIDs in the `--state-branch` map received a "Looks good" from Junio C Hamano after he confirmed the vulnerability.
+
+- **utf8 bounds fixes**: Dirk Gouders posted v6; Junio C Hamano said "All looks good. Will replace. Thanks." *Long thread: 38 replies so far from 3 participants over 10 days.*
+
+- **branch --delete-integrated**: Harald Nordgren posted v11 adding `--dry-run` support naming the operation in errors. *Long thread: 75 replies so far from 7 participants over 58 days.*
+
+- **commit --fixup message sources**: Erik Cervin-Edin posted v5 allowing `-m`/`-F`/`-c`/`-C` with all `--fixup` variants; plain `--fixup -c` now opens the editor.
+
+- **graph left-skewed merges**: Dominik Maier's v2 fix for octopus merge rendering was queued by Junio C Hamano and marked ready for `next`.
+
+- **archive --add-file**: Dominik Maier posted v2 deferring stat checks and fixing an out-of-bounds pointer in `write_zip_entry()`.
+
+- **pack-objects missing promisor objects**: Alessio Attilio posted v5 expanding comments on the best-effort pass; Sami Jawhar reported the bug also occurs in depth-2 clones without moved refs.
+
+- **submodule worktree config**: Junio C Hamano reviewed the series, flagging a symlink canonicalization asymmetry in `submodule_git_dir_matches_current_worktree()`.
+
+- **remote-curl --no-thin**: Julian Maurin posted v2 of the push fix; Junio C Hamano said he will mark it ready for `next`.
+
+- **EXPENSIVE test serialization**: Kaartic Sivaraam posted v4 serializing EXPENSIVE tests via a hard-link lock file; Junio praised the lock reclaim as "Neat-o".
+
+- **status submodule URL warnings**: Alessio Attilio posted v4 warning when `.git/config` and `.gitmodules` URLs differ; Junio endorsed the placement in `cmd_status()` but cautioned about sparse index.
+
+- **var GIT_COMMENT_STRING**: Phillip Wood posted v3 adding the variable to `git var`; Junio said it "looks good".
+
+- **notes repository passing**: Okhuomon Ajayi posted v7 of the preparatory series. *Long thread: 47 replies so far from 5 participants over 28 days.*
+
+- **Coverity overflow fixes**: Johannes Schindelin posted v3 across `archive-tar.c`, `http.c`, `wrapper.c`, and `date.c`. *Long thread: 25 replies so far from 6 participants over 43 days.*
+
+- **repack --filter-to-loose**: Adithya Chakilam posted v2; Junio raised a data-loss hazard when the destination is the source object directory.
+
+- **worktree add performance**: Maik Riechert posted a patch using `get_worktrees_without_reading_head()`, cutting median time with 200 linked worktrees from 11.13 ms to 6.77 ms.
+
+- **push shell-quoting**: Nahid Hasan Sagor posted v2 quoting names in suggested push commands; Junio called it "Looking good".
+
+- **submodule name handling**: Yoichi NAKAYAMA posted fixes for `deinit` matching and `add` rejecting ".".
+
+- **fsck --verbose**: Aniket Gupta posted v2 reporting actual object count; Junio raised micronits for v3.
+
+- **promisor-remote crash**: Christian Couder posted v2 fixing `ls-remote` outside a repository.
+
+- **bundle-uri**: Aniket Gupta posted v4 not dying on unresolvable relative URIs.
+
+- **cherry-pick unborn branch**: Wonseok Oh's patch clears saved HEAD OID so `--abort` reports correctly.
+
+- **submodule recursive checkout**: Adrian Ratiu posted v2 supporting linked worktrees.
+
+- **imap-send readability**: Junio C Hamano judged the patch "looks good" and will queue it.
+
+- **cvsexportcommit**: Junio confirmed single-argument `system()` conversion to list form.
+
+- **documentation linter**: Tuomas Ahola and Junio agreed on a v5 plan passing guide names as arguments.
