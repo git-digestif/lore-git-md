@@ -1,45 +1,40 @@
-August 6, 2026
+# Git mailing list daily digest for 2026/08/06
 
-The day in brief
-A busy day on the Git mailing list (118 emails, 32 threads) saw **performance optimizations graduate**, **new features land in `next`**, and **long-running series near completion**. The **`paint_down_to_common()` optimization** (100-1000x speedup for asymmetric merge-base queries) is now queued in Junio’s tree, while **`git branch --delete-merged`** and **`git bisect --reset-when-found`** are ready for `next`. A **regression in `git rebase` with submodule symrefs** surfaced, and **Git for Windows build adjustments** continue to upstream. The **ODB abstraction effort** advanced with new transaction interfaces, and **`git history squash`** remains stalled on procedural friction. **Documentation and completion** patches dominated the "In brief" section, with **`git-refs(1)`** and **`git history`** completion landing.
+## The day in brief
 
----
+Kristofer Karlsson posted v7 of the commit-reach side-exhaustion optimization for merge-base walks, while Justin Tobler proposed a pluggable packfile-write interface for ODB transactions in receive-pack. Reviewers also moved several long-running series forward: the `branch --delete-merged` and pack-objects `size_t` topics drew questions about marking them for `next`, and the reintroduced `writev(3p)` wrapper gained an accepted fix for its emulation semantics.
 
-### Notable threads
+## Notable threads
 
-**`paint_down_to_common()` optimization graduates**
-The nine-patch series by Tian Yuchen and Kristofer Karlsson, optimizing merge-base computation for one-sided histories, is now **queued in Junio’s tree** after addressing all review feedback. The final patch removes the commit-date fallback entirely, relying on the new side-exhaustion optimization to deliver **100-1000x speedups** in asymmetric queries (e.g., repositories with import grafts). The series is a clear win for performance, with no regressions on smaller repositories. **Action**: Expect graduation to `master` in the next cycle.
+### commit-reach merge-base walk side-exhaustion optimization
 
-**`git branch --delete-merged` lands in `next`**
-Harald Nordgren’s **v25 iteration** of the `--delete-merged` feature is **ready for integration testing**, with Junio’s final sign-off. The series provides safe automated branch cleanup with **order-independent stacked-branch protection**, per-branch opt-out, and `--dry-run` preview. All blocking issues (push-detection logic, stacked-branch protection) were resolved in v24, and the v25 changes are purely mechanical (test command line wrapping). **Action**: Junio will queue the series in `next` shortly.
+*Long thread (root 2026/06/20/10-36-53): 73 replies so far from 6 participants over 48 days; 5 messages that day.*
 
-**`git bisect --reset-when-found` ready for `next`**
-Junio explicitly approved Harald Nordgren’s `--reset-when-found` feature for `git bisect`, calling the v6 series "pretty happy with where we are." The patch adds an auto-reset option after finding the culprit, eliminating the need for an explicit `git bisect reset` in automated workflows. The implementation is complete, with all feedback addressed. **Action**: Expect graduation to `next` in the next "What's cooking" cycle.
+Kristofer Karlsson posted [PATCH v7 00/10] "commit-reach: terminate merge-base walk when one side is exhausted", a 10-patch series that teaches `paint_down_to_common()` in `commit-reach.c` to stop once one side has no exclusive commits left in the queue, since a new merge-base candidate can only appear when exclusive PARENT1 and PARENT2 paint meet. The series introduces a `topo_ceiling` (`GENERATION_NUMBER_V1_MAX` for v1 commit-graphs, `GENERATION_NUMBER_INFINITY` for v2) so saturated generation numbers are treated as unordered, and reports benchmarks showing `merge-base --all` across an import in a 2.6M-commit monorepo dropping from 2,143,438 steps to 3 steps. Earlier iterations had already removed the commit-date ordering fallback and added clock-skew regression tests in `t/t6600-test-reach.sh` and `t/t6099`. Junio C Hamano pointed out that patch 04/10's commit message claims a t6600 test addition that actually appears in patch 06/10; Kristofer Karlsson acknowledged the stale message and said he will fix it for v8. Junio C Hamano also noted the series provides an important optimization.
 
-**Regression: `git rebase` with submodule symrefs**
-Philippe Blain reported a **regression in `git rebase`** when commit-graph is enabled, triggered by submodule pointer changes. The error (`fatal: invalid commit position. commit-graph is likely corrupt`) bisects to Patrick Steinhardt’s `bb5da75d61` ("commit: use commit graph in `lookup_commit_reference_gently()`"). The issue is **specific to submodules** and disappears when commit-graph is disabled. **Action**: Patrick Steinhardt and the commit-graph maintainers will need to investigate; a minimal reproducer is pending.
+### Pluggable packfile writes for ODB transactions in receive-pack
 
-**Git for Windows build adjustments**
-Johannes Schindelin’s 12-patch series upstreaming Git for Windows build improvements continues to progress. Junio’s review of patch 12/12 identified a **cross-platform inconsistency** in `MINGW_PREFIX` handling between Make and Meson, which Dscho has committed to fixing. The series addresses hard-coded assumptions, deprecated build artifacts, and a locale-handling regression in the MSYS2 runtime. **Action**: A v2 reroll is expected to address the build-system mismatch.
+Justin Tobler proposed a 6-patch series, "builtin/receive-pack: support pluggable packfile writes", that introduces `odb_transaction_write_pack()` as a generic transaction interface for writing incoming packfiles, moving the existing child-process logic in `builtin/receive-pack.c` into the "files" backend implementation `odb_transaction_files_write_pack()`. The series also adds `odb_transaction_release()` to decouple freeing a transaction from committing it, with an optional backend-specific callback for deferred cleanup; the "files" backend uses it to remove ".keep" lockfiles generated by git-index-pack after the commit. Intermediate patches lift global state out of `unpack()`: the shallow file path, fsck settings and other options move into an explicit `struct unpack_opts`, error messages go to a caller-provided strbuf, and the packfile file descriptor is passed explicitly. Tobler noted uncertainty about whether transaction release is the right spot for the deferred ".keep" cleanup after reference updates.
 
-**ODB abstraction: `odb_transaction_write_pack()`**
-Justin Tobler’s six-patch series extends the ODB transaction system to support **pluggable packfile writes in `git receive-pack`**. The final patch introduces `odb_transaction_write_pack()`, completing the switch from hardcoded `git index-pack`/`git unpack-objects` to a backend-agnostic interface. The series is part of the ongoing ODB abstraction effort led by Patrick Steinhardt. **Action**: Reviewers should focus on the transaction lifecycle design (e.g., `release` vs. post-commit cleanup) and error handling.
+### branch: delete-merged
 
-**`git history squash` stalled on procedural friction**
-Harald Nordgren’s **v12 iteration** of the `git history squash` series remains stalled due to **procedural friction** with the review process. Junio’s latest email diagnoses the root cause: rapid rerolls invalidated nearly-complete reviews, creating a "bottomless time sink" that discouraged participation. The series is technically complete, but Harald’s engagement is now contingent on adapting to the project’s review rhythm. **Action**: If Harald does not proceed with v13 or coordinate with reviewers, the series may require a new maintainer to advance.
+*Long thread (root 2026/05/01/21-35-37): 110 replies so far from 5 participants over 98 days; 1 message that day.*
 
-**Documentation: `git-refs(1)` improvements graduate**
-Kristoffer Haugsbakk’s two-patch series improving the `git-refs(1)` man page is **queued for `next`**. The patches elevate a ref migration warning into a `WARNING` admonition block and add a cross-reference to `git-maintenance(1)`. Junio’s final sign-off confirms the series is ready for integration. **Action**: Expect graduation to `master` in the next cycle.
+Harald Nordgren's "branch: delete-merged" series deletes branches already merged upstream, with `--delete-merged` taking upstream patterns and protecting only the direct upstream of surviving work while deleting deeper merged bases. The series maps branches through the configured push and fetch refspecs before deciding whether pushing would update their upstream, a rework Phillip Wood approved. Today Junio C Hamano said the v25 interdiff, whose only change is wrapping long lines in tests, looks just as expected and asked whether to mark the topic for `next`.
 
----
+### size_t conversion in pack-objects delta code
 
-### In brief
+Johannes Schindelin's [PATCH v2 00/12] "Next size_t stop: pack-objects/delta" continues replacing `unsigned long` with `size_t` in the pack-objects machinery, which matters on 64-bit Windows where `unsigned long` is 32-bit; the series widens `struct delta_index` size fields, delta-cache accounting, and `git_deflate_bound()`, and introduces `git_parse_size_t()` and `git_config_size_t()` helpers. Patrick Steinhardt observed that in patch 01/12 at least one caller still assigns `sizeof_delta_index()` to an `unsigned long`, but stated that the v2 series addresses all of his comments. Junio C Hamano asked whether to mark the topic for `next`.
 
-**Performance**
-- **`paint_down_to_common()` optimization** (Tian Yuchen, Kristofer Karlsson): Queued in Junio’s tree; 100-1000x speedup for asymmetric merge-base queries.
-- **`git repack --drop-filtered`** (Siddharth Shrimali): v3 addresses all feedback; Junio’s review flags test script style violations (fixed in v4).
+### Reintroduced writev(3p) wrapper
 
-**Features**
-- **`git branch --delete-merged`** (Harald Nordgren): v25 ready for `next`; order-independent stacked-branch protection, per-branch opt-out, `--dry-run`.
-- **`git bisect --reset-when-found`** (Harald Nordgren): Junio’s final sign-off; auto-reset after finding the culprit.
-- **`git history
+Patrick Steinhardt's 5-patch series reintroduces the `writev(3p)` wrapper that was ejected from Git 2.54 over NonStop issues, now with CMake and NonStop fixes plus additional callsites in `sideband.c` and `builtin/fast-import.c`. Today he proposed restoring the non-interleaving property in the emulation by writing only the first iovec, since POSIX does not guarantee the full iovec is written and `write(3p)` is already non-interleaving. Junio C Hamano accepted the proposal, explaining that limiting the emulation to the first iovec makes it atomic so no non-atomicity documentation is needed, and that assuming `writev()` will not short-write is a programmer bug; he noted this requires an update to PATCH 1/5 that drops the overflow check.
+
+## In brief
+
+- Siddharth Shrimali posted v3 of the GSoC series adding `git repack --drop-filtered` and `--dry-run` to reclaim space in partial clones by dropping large promisor blobs; v3 detects an explicit `-b` even when `repack.writeBitmaps` is set, softens "guaranteed recoverable" wording, and reframes the guards as a convenience. Junio C Hamano reported test failures: bare `grep` calls in `t/t7706-repack-drop-filtered.sh` and a SYNOPSIS mismatch in `Documentation/git-repack.adoc`, supplying fixes. *Long thread (root 2026/07/16/13-28-41): 20 replies so far from 4 participants over 22 days; 3 messages that day.*
+- Kristoffer Haugsbakk posted v3 of the two-patch doc series moving the ref-migration warning under the `migrate` command in `Documentation/git-refs.adoc`; Karthik Nayak said the patches look good to him, and Junio C Hamano said he would mark the topic for `next`.
+- Patrick Steinhardt posted v4 of "odb: make creation of object database pluggable", dropping `APPLY_REPOSITORY_FORMAT_SKIP_ODB_CREATION` in favor of explicit `odb_new()` calls; Toon Claes said the series looks good to him, and Junio C Hamano marked it as expecting a hopefully small and final reroll. *Long thread (root 2026/07/24/03-48-39): 31 replies so far from 4 participants over 14 days; 7 messages that day.*
+- On the `bisect --reset-when-found` series, Harald Nordgren agreed to drop pure style clean-ups from the feature patch and declined to handle other dead-end bisect states in this topic; Junio C Hamano said he was pretty happy with where the series stands. *Long thread (root 2026/07/16/05-35-56): 22 replies so far from 3 participants over 22 days; 4 messages that day.*
+- Jeff King said the refactors in patches 3 and 4 of Pablo Sabater's v4 "cat-file: extend remote-object-info to support %(objecttype)" series make sense, and proposed dropping remote object-info fields from the transport struct. *Long thread (root 2026/07/25/11-55-01): 51 replies so far from 5 participants over 13 days; 2 messages that day.*
+- On the v4 "doc: interpret-trailers: explain key format" series, D. Ben Knoble said everything he looked at looks good to him; Junio C Hamano said they are getting very close to the finish line. *Long thread (root 2025/04/01/13-27-26): 34 replies so far from 8 participants over 493 days; 3 messages that day.*
